@@ -9,8 +9,8 @@
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
   "orientation": "portrait",
-  "background_color": "#06051a",
-  "theme_color": "#08071a",
+  "background_color": "#05040f",
+  "theme_color": "#05040f",
   "categories": ["lifestyle", "entertainment"],
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },

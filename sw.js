@@ -1,6 +1,6 @@
 /* 팔마 PALMA — 오프라인 캐시 (PWA)
    HTTPS 또는 localhost 에서만 동작합니다. file:// 로 열면 등록되지 않지만 앱은 정상 작동합니다. */
-const CACHE = 'palma-v1';
+const CACHE = 'palma-v2';
 const ASSETS = [
   './',
   './index.html',
