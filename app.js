@@ -361,16 +361,17 @@
   }
 
   // 현재 사진에 대한 손 인식 결과를 확보 (한 번만 실행, 재사용)
-  function ensurePalm() {
-    if (state.palm && state.palmFor === state.image) return Promise.resolve(state.palm);
-    if (state.palmBusy && state.palmFor === state.image) return state.palmBusy;
-    const src = state.image;
-    state.palmFor = src;
+  function ensurePalm(src) {
+    const source = src || state.image;
+    if (!source) return Promise.resolve(null);
+    if (state.palm && state.palmFor === source) return Promise.resolve(state.palm);
+    if (state.palmBusy && state.palmFor === source) return state.palmBusy;
+    state.palmFor = source;
     state.palmBusy = loadVision()
-      .then(function (mod) { return mod.detect(src); })
+      .then(function (mod) { return mod.detect(source); })
       .catch(function (e) { return { ok: false, code: 'vision_unavailable', error: String(e && e.message || e) }; })
       .then(function (res) {
-        if (state.image === src) state.palm = res;
+        if (state.palmFor === source) state.palm = res;
         state.palmBusy = null;
         return res;
       });
