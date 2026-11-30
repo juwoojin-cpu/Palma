@@ -1,8 +1,8 @@
 /* 팔마 PALMA — 오프라인 캐시 (PWA)
    HTTPS 또는 localhost 에서만 동작합니다. file:// 로 열면 등록되지 않지만 앱은 정상 작동합니다. */
-const CACHE = 'palma-v4';
-/* index.html 의 ?v=4 과 반드시 같은 버전을 써야 캐시가 갱신됩니다. */
-const V = '4';
+const CACHE = 'palma-v5';
+/* index.html 의 ?v=5 과 반드시 같은 버전을 써야 캐시가 갱신됩니다. */
+const V = '5';
 const ASSETS = [
   './',
   './index.html',
@@ -44,10 +44,10 @@ self.addEventListener('fetch', (event) => {
   // AI API 호출 등 외부 도메인은 캐시하지 않음
   if (url.hostname.includes('googleapis.com') || url.hostname.includes('openai.com') || url.hostname.includes('coupang.com')) return;
 
-  // 화면(HTML) 은 네트워크 우선 → 새 배포가 곧바로 반영되고, 오프라인일 때만 캐시 사용
+  // 화면(HTML) 은 네트워크 우선(HTTP 캐시도 건너뜀) → 새 배포가 곧바로 반영되고, 오프라인일 때만 캐시 사용
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req).then((res) => {
+      fetch(new Request(req.url, { cache: 'no-store', credentials: 'same-origin' })).then((res) => {
         if (res && res.status === 200) {
           const copy = res.clone();
           caches.open(CACHE).then((cache) => cache.put(req, copy));
