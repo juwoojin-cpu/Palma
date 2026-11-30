@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=6">
+<link rel="stylesheet" href="styles.css?v=7">
 </head>
 <body>
 <canvas id="starfield" class="starfield" aria-hidden="true"></canvas>
@@ -25,13 +25,13 @@
 
 <div class="device" id="device">
   <header class="topbar">
-    <div class="brand">
+    <button class="brand" id="brandHome" type="button" aria-label="팔마 홈으로 이동">
       <span class="brand-mark" aria-hidden="true">☾</span>
       <span class="brand-text">
         <b>팔마</b>
         <em>PALMA · AI PALMISTRY</em>
       </span>
-    </div>
+    </button>
     <div class="topbar-actions">
       <span class="mode-chip" id="modeChip" hidden>LIVE AI</span>
       <button class="icon-btn" id="btnSettings" aria-label="AI 설정 열기">
@@ -118,7 +118,11 @@
           <span class="btn-label">손금 보기</span>
           <span class="btn-sub">무료 맛보기 · 약 30초</span>
         </button>
-        <button class="btn-link" id="btnSample">샘플 손금으로 바로 체험하기 <span aria-hidden="true">→</span></button>
+        <div class="cta-links">
+          <button class="btn-link" id="btnSample">샘플 손금으로 바로 체험하기 <span aria-hidden="true">→</span></button>
+          <span class="cta-sep" aria-hidden="true"></span>
+          <button class="btn-link btn-visual-link" id="btnVisualHome">손금선 미리보기 <span aria-hidden="true">→</span></button>
+        </div>
       </div>
 
       <p class="disclaimer">본 리딩은 오락과 자기 성찰을 위한 콘텐츠이며, 의료·투자 판단의 근거가 아닙니다.</p>
@@ -131,6 +135,10 @@
     <!-- ───────────── STEP 2 · SCAN ───────────── -->
     <section class="screen screen-scan" id="screen-scan">
       <div class="scan-wrap">
+        <div class="screen-nav scan-nav">
+          <button class="btn-back" id="scanBack" type="button" aria-label="처음으로 돌아가기"><span class="arrow" aria-hidden="true">←</span><span>처음으로</span></button>
+          <span class="nav-hint" aria-hidden="true">ESC · 뒤로가기</span>
+        </div>
         <div class="scan-head">
           <p class="eyebrow">READING YOUR PALM</p>
           <h2 id="scanTitle">손금을 읽고 있어요</h2>
@@ -151,9 +159,9 @@
         <div class="scan-progress">
           <div class="bar"><i id="scanBar"></i></div>
           <ul class="scan-steps" id="scanSteps">
-            <li class="is-on"><b>01</b><span>생명선 분석 중</span><em class="dot" aria-hidden="true"></em></li>
-            <li><b>02</b><span>두뇌선·감정선 대조 중</span><em class="dot" aria-hidden="true"></em></li>
-            <li><b>03</b><span>재물선·총운 정리 중</span><em class="dot" aria-hidden="true"></em></li>
+            <li class="is-on"><b>01</b><span>생명선 추적</span><em class="dot" aria-hidden="true"></em></li>
+            <li><b>02</b><span>두뇌선·감정선 대조</span><em class="dot" aria-hidden="true"></em></li>
+            <li><b>03</b><span>재물선·총운 정리</span><em class="dot" aria-hidden="true"></em></li>
           </ul>
         </div>
 
@@ -163,7 +171,81 @@
 
     <!-- ───────────── STEP 3·4 · RESULT ───────────── -->
     <section class="screen screen-result" id="screen-result">
+      <div class="screen-nav">
+        <button class="btn-back" id="resultBack" type="button" aria-label="처음으로 돌아가기"><span class="arrow" aria-hidden="true">←</span><span>처음으로</span></button>
+        <div class="view-tabs" role="tablist" aria-label="보기 방식">
+          <button class="view-tab is-on" type="button" role="tab" aria-selected="true" data-view="text">글로 보기</button>
+          <button class="view-tab" type="button" role="tab" aria-selected="false" data-view="visual">선으로 보기</button>
+        </div>
+      </div>
       <div id="resultBody"></div>
+    </section>
+
+    <!-- ───────────── VISUAL · 사진 위 손금선 ───────────── -->
+    <section class="screen screen-visual" id="screen-visual">
+      <div class="screen-nav">
+        <button class="btn-back" id="visualBack" type="button" aria-label="뒤로가기"><span class="arrow" aria-hidden="true">←</span><span>뒤로가기</span></button>
+        <div class="view-tabs" role="tablist" aria-label="보기 방식">
+          <button class="view-tab" type="button" role="tab" aria-selected="false" data-view="text">글로 보기</button>
+          <button class="view-tab is-on" type="button" role="tab" aria-selected="true" data-view="visual">선으로 보기</button>
+        </div>
+      </div>
+
+      <div class="visual-head">
+        <p class="eyebrow">PALM LINES · VISUAL</p>
+        <h2>사진 위에 그린 <span class="accent">4대 손금</span></h2>
+        <p class="visual-lede">선을 탭하면 그 선에 담긴 이야기가 사진 아래에 나타나요.</p>
+      </div>
+
+      <div class="palm-board card">
+        <div class="palm-stage" id="palmStage">
+          <img class="palm-photo" id="visualImg" src="assets/sample-palm.jpg" alt="손금을 읽을 손바닥 사진">
+          <span class="palm-source" id="palmSource">샘플 손바닥</span>
+          <svg class="palm-svg" id="palmSvg" viewBox="0 0 1122 1402" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+            <defs>
+              <filter id="lineGlow" x="-40%" y="-40%" width="180%" height="180%">
+                <feGaussianBlur stdDeviation="6" result="glow"/>
+                <feMerge><feMergeNode in="glow"/><feMergeNode in="SourceGraphic"/></feMerge>
+              </filter>
+            </defs>
+            <g class="palm-line-group" data-line="life">
+              <path class="palm-line-halo" pathLength="100" d=""/>
+              <path class="palm-line" pathLength="100" d=""/>
+              <circle class="palm-line-dot" r="9" cx="0" cy="0"/>
+            </g>
+            <g class="palm-line-group" data-line="head">
+              <path class="palm-line-halo" pathLength="100" d=""/>
+              <path class="palm-line" pathLength="100" d=""/>
+              <circle class="palm-line-dot" r="9" cx="0" cy="0"/>
+            </g>
+            <g class="palm-line-group" data-line="heart">
+              <path class="palm-line-halo" pathLength="100" d=""/>
+              <path class="palm-line" pathLength="100" d=""/>
+              <circle class="palm-line-dot" r="9" cx="0" cy="0"/>
+            </g>
+            <g class="palm-line-group" data-line="wealth">
+              <path class="palm-line-halo" pathLength="100" d=""/>
+              <path class="palm-line" pathLength="100" d=""/>
+              <circle class="palm-line-dot" r="9" cx="0" cy="0"/>
+            </g>
+          </svg>
+          <span class="palm-tag" data-line="life" role="button" tabindex="0">생명선</span>
+          <span class="palm-tag" data-line="head" role="button" tabindex="0">두뇌선</span>
+          <span class="palm-tag" data-line="heart" role="button" tabindex="0">감정선</span>
+          <span class="palm-tag" data-line="wealth" role="button" tabindex="0">재물선</span>
+        </div>
+      </div>
+
+      <div class="line-chips" id="lineChips" role="tablist" aria-label="손금선 선택">
+        <button class="line-chip is-on" type="button" role="tab" aria-selected="true" data-line="all">전체</button>
+        <button class="line-chip" type="button" role="tab" aria-selected="false" data-line="life"><i style="--c:#ff7a8a" aria-hidden="true"></i>생명선</button>
+        <button class="line-chip" type="button" role="tab" aria-selected="false" data-line="head"><i style="--c:#5ecbff" aria-hidden="true"></i>두뇌선</button>
+        <button class="line-chip" type="button" role="tab" aria-selected="false" data-line="heart"><i style="--c:#ff9ad8" aria-hidden="true"></i>감정선</button>
+        <button class="line-chip" type="button" role="tab" aria-selected="false" data-line="wealth"><i style="--c:#f5cf7e" aria-hidden="true"></i>재물선</button>
+      </div>
+
+      <article class="line-card" id="lineCard" aria-live="polite"></article>
+      <p class="visual-note">선의 위치는 손바닥 비율을 기준으로 그린 예시예요. 손금은 사람마다 조금씩 달라요.</p>
     </section>
 
   </main>
@@ -262,8 +344,8 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="adAdapter.js?v=6"></script>
-<script src="analysis.js?v=6"></script>
-<script src="app.js?v=6"></script>
+<script src="adAdapter.js?v=7"></script>
+<script src="analysis.js?v=7"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

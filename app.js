@@ -35,6 +35,9 @@
     unlocked: false,
     adHandle: null,
     shareCard: null,
+    runToken: 0,
+    visualLine: 'all',
+    visualFrom: 'home',
     ai: { provider: 'demo', model: { gemini: 'gemini-2.5-flash', openai: 'gpt-4o-mini' }, key: { gemini: '', openai: '' } }
   };
 
@@ -57,6 +60,64 @@
     if (target) target.classList.add('is-active');
     $('#stage').scrollTop = 0;
   }
+
+  /* ── 화면 이동 · 브라우저 뒤로가기 연동 ──────────────────
+     화면마다 해시(#home #scan #result #visual)를 남겨 모바일
+     뒤로가기 제스처가 앱 안에서 자연스럽게 동작하게 한다. */
+  const NAV_SCREENS = ['home', 'scan', 'result', 'visual'];
+
+  function hashScreen() {
+    const h = String(location.hash || '').replace(/^#\/?/, '');
+    return NAV_SCREENS.indexOf(h) >= 0 ? h : 'home';
+  }
+
+  function applyScreen(name) {
+    if (name === 'result' && !state.reading) name = 'home';
+    if (name === 'visual') prepareVisual();
+    showScreen(name);
+    syncViewTabs(name);
+    if (name === 'visual') requestAnimationFrame(playLineDraw);
+  }
+
+  function go(name, mode) {
+    mode = mode || 'push';
+    if (name === 'result' && !state.reading) name = 'home';
+    const hash = '#' + name;
+    try {
+      if (mode === 'push') {
+        if (location.hash !== hash) history.pushState({ screen: name }, '', hash);
+      } else if (location.hash !== hash || mode === 'replace') {
+        history.replaceState({ screen: name }, '', hash);
+      }
+    } catch (e) { /* file:// 처럼 pushState 를 막는 환경 */ }
+    applyScreen(name);
+  }
+
+  function goHome() {
+    cancelScan();
+    go('home');
+    toast('처음 화면으로 왔어요');
+  }
+
+  function syncViewTabs(screen) {
+    $$('[data-view]').forEach(function (btn) {
+      const on = (btn.dataset.view === 'visual' && screen === 'visual') ||
+                 (btn.dataset.view !== 'visual' && screen === 'result');
+      btn.classList.toggle('is-on', on);
+      btn.setAttribute('aria-selected', String(on));
+    });
+  }
+
+  window.addEventListener('popstate', function () {
+    let name = hashScreen();
+    // 스캔은 잠깐 지나가는 화면이라 뒤로가기로 돌아오면 홈으로 정리한다
+    if (name === 'scan' || (name === 'result' && !state.reading)) {
+      cancelScan();
+      try { history.replaceState({ screen: 'home' }, '', '#home'); } catch (e) {}
+      name = 'home';
+    }
+    applyScreen(name);
+  });
 
   function openModal(id) {
     const m = $('#modal' + id);
@@ -195,6 +256,7 @@
   function setImage(dataUrl, forAI) {
     state.image = dataUrl;
     state.imageForAI = forAI || dataUrl;
+    state.visualLine = 'all';
     const img = $('#previewImg');
     img.src = dataUrl;
     img.hidden = false;
@@ -276,6 +338,11 @@
   /* ── 스캔 → 분석 ──────────────────────────────────────── */
   let scanTimer = null;
 
+  function cancelScan() {
+    state.runToken++;
+    clearInterval(scanTimer);
+  }
+
   function startScanAnimation() {
     const steps = $$('#scanSteps li');
     const bar = $('#scanBar');
@@ -305,7 +372,9 @@
     clearInterval(scanTimer);
     $('#scanBar').style.width = '100%';
     $$('#scanSteps li').forEach(li => { li.className = 'is-done'; });
-    $('#scanTitle').textContent = '리딩이 완료됐어요';
+    // 제목은 끝까지 "손금을 읽고 있어요"로 유지하고, 하단 문구만 단계에 맞춰 바꾼다
+    // (이전엔 제목은 "리딩이 완료됐어요"인데 하단은 "분석 중"이라 서로 어긋났음)
+    $('#scanTitle').textContent = '손금을 읽고 있어요';
     $('#scanSub').textContent = '결과를 펼칩니다';
   }
 
@@ -319,7 +388,10 @@
     $('#scanImg').src = state.image;
     state.unlocked = false;
     state.reading = null;
-    showScreen('scan');
+    const token = ++state.runToken;
+    $('#scanTitle').textContent = '손금을 읽고 있어요';
+    $('#scanSub').textContent = '손바닥의 선을 한 줄씩 추적합니다';
+    go('scan');
     startScanAnimation();
 
     const started = Date.now();
@@ -351,14 +423,17 @@
 
     const elapsed = Date.now() - started;
     if (elapsed < 4600) await sleep(4600 - elapsed);
+    // 스캔 도중에 홈으로 나갔으면 결과로 끌고 가지 않는다
+    if (token !== state.runToken || hashScreen() !== 'scan') return;
     finishScanAnimation();
     await sleep(520);
+    if (token !== state.runToken) return;
 
     state.reading = reading;
     state.unlocked = false;
     state.shareCard = null;
     renderResult(reading, false);
-    showScreen('result');
+    go('result', 'replace');
 
     if (reading.meta && reading.meta.source === 'demo' && aiReady) {
       toast('AI 응답을 받지 못해 데모 리딩으로 보여 드려요');
@@ -563,13 +638,14 @@
       state.reading = null;
       state.shareCard = null;
       renderHome();
-      showScreen('home');
+      go('home');
       toast('손을 바꿔 다시 볼 수 있어요');
     });
   }
 
   function renderHome() {
     clearImage();
+    state.visualLine = 'all';
     // 폼 값은 유지 (같은 사람이 다른 손을 볼 수 있도록)
   }
 
@@ -940,6 +1016,249 @@
     if (reduce) frame(0); else raf = requestAnimationFrame(frame);
   }
 
+  /* ── 손금선 비주얼 뷰 ──────────────────────────────────
+     손바닥 사진(또는 샘플) 위에 4대 손금을 SVG 곡선으로 그리고,
+     선·칩 선택에 따라 하이라이트와 설명 카드를 바꿔 준다. */
+  const LINE_VIS = {
+    life: {
+      name: '생명선', en: 'LIFE LINE', color: '#ff7a8a', tag: [77, 41],
+      pts: [[795, 645], [798, 720], [778, 820], [746, 920], [720, 1010], [706, 1090], [716, 1155]],
+      where: '엄지 뿌리에서 손목으로 흐르는 곳은', meaning: '타고난 체력과 생활력', meaningPhrase: '타고난 체력과 생활력을',
+      ahead: '회복의 리듬을 챙길수록 이 선의 기운이 더 단단해져요',
+      title: '뿌리 깊은 생명력',
+      body: '힘있게 이어지는 생명선은 타고난 체력과 회복력을 보여 줘요. 잠이 조금 부족해도 다음 날이면 컨디션을 되찾는 편이고, 몸이 보내는 작은 신호를 일찍 알아채는 감각이 있어요.',
+      kw: ['회복력', '생활력', '기운']
+    },
+    head: {
+      name: '두뇌선', en: 'HEAD LINE', color: '#5ecbff', tag: [19, 65],
+      pts: [[795, 662], [722, 702], [622, 750], [505, 796], [405, 828], [338, 848]],
+      where: '손바닥을 가로지르는 곳은', meaning: '생각하고 판단하는 방식', meaningPhrase: '생각하고 판단하는 방식을',
+      ahead: '배운 것을 작은 결정으로 옮길수록 기회를 붙잡게 돼요',
+      title: '선명한 사고, 빠른 판단',
+      body: '길고 또렷한 두뇌선은 생각을 정리해 말로 옮기는 힘을 보여 줘요. 회의나 협상에서 상대의 신뢰를 얻기 쉽고, 배움에 쓴 시간이 두 배로 돌아오는 손이에요.',
+      kw: ['판단력', '학습', '표현력']
+    },
+    heart: {
+      name: '감정선', en: 'HEART LINE', color: '#ff9ad8', tag: [21, 50],
+      pts: [[305, 742], [420, 726], [545, 694], [650, 668], [726, 652]],
+      where: '새끼손가락 아래에서 검지 쪽으로 휘어 오르는 곳은', meaning: '감정과 관계의 온도', meaningPhrase: '감정과 관계의 온도를',
+      ahead: '마음이 편한 사람 곁에서 인연이 오래 머물러요',
+      title: '깊고 따뜻한 마음',
+      body: '검지 쪽으로 부드럽게 휘어 오르는 감정선은 마음의 폭과 표현 방식을 보여 줘요. 사람들이 곁에서 편안함을 느끼고, 한번 마음을 주면 깊고 오래 가는 타입이에요.',
+      kw: ['애정', '관계', '표현']
+    },
+    wealth: {
+      name: '재물선', en: 'FATE LINE', color: '#f5cf7e', tag: [42, 90],
+      pts: [[618, 1205], [600, 1100], [606, 990], [612, 880], [614, 780], [620, 688], [626, 648]],
+      where: '손목 가운데에서 중지 아래로 뻗는 곳은', meaning: '돈이 들어오는 통로와 일의 성취', meaningPhrase: '돈이 들어오는 통로와 일의 성취를',
+      ahead: '한 번의 선택이 오래 남는 수입으로 이어져요',
+      title: '반듯하게 트인 재물의 길',
+      body: '손목에서 곧게 올라오는 재물선은 기회를 붙잡는 힘을 보여 줘요. 돈이 들어오는 통로가 뚜렷하고, 한 번 맺은 인연이 오래 남는 수입으로 이어지는 손이에요.',
+      kw: ['기회', '성취', '수입']
+    }
+  };
+  const LINE_ORDER = ['life', 'head', 'heart', 'wealth'];
+
+  function smoothPath(pts) {
+    if (!pts || pts.length < 2) return '';
+    const r1 = function (n) { return Math.round(n * 10) / 10; };
+    let d = 'M' + pts[0][0] + ' ' + pts[0][1];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i - 1] || pts[i];
+      const p1 = pts[i];
+      const p2 = pts[i + 1];
+      const p3 = pts[i + 2] || p2;
+      d += ' C' + r1(p1[0] + (p2[0] - p0[0]) / 6) + ' ' + r1(p1[1] + (p2[1] - p0[1]) / 6) +
+           ' ' + r1(p2[0] - (p3[0] - p1[0]) / 6) + ' ' + r1(p2[1] - (p3[1] - p1[1]) / 6) +
+           ' ' + p2[0] + ' ' + p2[1];
+    }
+    return d;
+  }
+
+  function buildPalmSvg() {
+    LINE_ORDER.forEach(function (key) {
+      const meta = LINE_VIS[key];
+      const g = $('.palm-line-group[data-line="' + key + '"]');
+      if (!g) return;
+      const d = smoothPath(meta.pts);
+      $$('path', g).forEach(function (p) { p.setAttribute('d', d); });
+      const dot = $('.palm-line-dot', g);
+      if (dot) {
+        dot.setAttribute('cx', meta.pts[0][0]);
+        dot.setAttribute('cy', meta.pts[0][1]);
+        dot.style.fill = meta.color;
+      }
+      const tag = $('.palm-tag[data-line="' + key + '"]');
+      if (tag) {
+        tag.style.left = meta.tag[0] + '%';
+        tag.style.top = meta.tag[1] + '%';
+      }
+    });
+  }
+
+  function readingLine(key) {
+    if (!state.reading || !state.reading.lines) return null;
+    return state.reading.lines.filter(function (l) { return l.key === key; })[0] || null;
+  }
+
+  function prepareVisual() {
+    if (!state.visualLine) state.visualLine = 'all';
+    const img = $('#visualImg');
+    if (img) {
+      const src = state.image || SAMPLE_SRC;
+      if (img.getAttribute('src') !== src) img.src = src;
+      img.alt = state.image ? '내가 올린 손바닥 사진' : '샘플 손바닥 사진';
+    }
+    const srcChip = $('#palmSource');
+    if (srcChip) srcChip.textContent = state.image ? '내 사진' : '샘플 손바닥';
+    applyLineFocus(state.visualLine);
+    renderLineCard(state.visualLine);
+  }
+
+  function applyLineFocus(key) {
+    const stage = $('#palmStage');
+    if (!stage) return;
+    stage.classList.toggle('is-focused', key !== 'all');
+    $$('.palm-line-group').forEach(function (g) {
+      g.classList.toggle('is-focus', g.dataset.line === key);
+    });
+    $$('.palm-tag').forEach(function (t) {
+      t.classList.toggle('is-on', t.dataset.line === key);
+      t.classList.toggle('is-dim', key !== 'all' && t.dataset.line !== key);
+      t.setAttribute('aria-pressed', String(t.dataset.line === key));
+    });
+    $$('.line-chip').forEach(function (c) {
+      const on = c.dataset.line === key;
+      c.classList.toggle('is-on', on);
+      c.setAttribute('aria-selected', String(on));
+    });
+  }
+
+  function selectLine(key) {
+    state.visualLine = key;
+    applyLineFocus(key);
+    renderLineCard(key);
+    // 같은 선을 다시 눌렀을 때도 카드가 부드럽게 다시 나타나도록
+    const card = $('#lineCard');
+    if (card) {
+      card.style.animation = 'none';
+      void card.offsetWidth;
+      card.style.animation = '';
+    }
+  }
+
+  function renderLineCard(key) {
+    const card = $('#lineCard');
+    if (!card) return;
+
+    if (key === 'all') {
+      const r = state.reading;
+      const rows = LINE_ORDER.map(function (k) {
+        const meta = LINE_VIS[k];
+        const line = readingLine(k);
+        return '<div class="lc-mini-row" style="--c:' + meta.color + '">' +
+          '<i aria-hidden="true"></i><b>' + meta.name + '</b>' +
+          '<span>' + esc(line ? line.meaning : meta.meaning) + '</span>' +
+          '<em>' + (line ? line.score + '점' : '—') + '</em>' +
+        '</div>';
+      }).join('');
+      card.innerHTML =
+        '<div class="lc-head"><span class="lc-badge" style="--c:#e8c98b">4개의 선<em>ALL LINES</em></span>' +
+          (r ? '<span class="lc-score">총운 ' + r.total + '점</span>' : '') +
+        '</div>' +
+        '<h3>' + (r ? esc(r.headline) : '네 개의 선이 함께 만드는 지금의 나') + '</h3>' +
+        '<p class="lc-lead">' + (r
+          ? esc(r.summary)
+          : '생명선은 체력, 두뇌선은 판단, 감정선은 관계, 재물선은 기회를 보여 줘요. 사진 위의 선이나 아래 칩을 탭하면 그 선에 담긴 이야기를 하나씩 들을 수 있어요.') + '</p>' +
+        '<div class="lc-mini">' + rows + '</div>';
+      return;
+    }
+
+    const meta = LINE_VIS[key];
+    if (!meta) return;
+    const line = readingLine(key);
+    const title = line ? line.title : meta.title;
+    const body = line ? line.body[0] : meta.body;
+    const kw = (line && line.keywords && line.keywords.length) ? line.keywords : meta.kw;
+
+    card.innerHTML =
+      '<div class="lc-head">' +
+        '<span class="lc-badge" style="--c:' + meta.color + '">' + meta.name + '<em>' + meta.en + '</em></span>' +
+        (line ? '<span class="lc-score">' + line.score + '점</span>' : '') +
+      '</div>' +
+      '<h3>' + esc(title) + '</h3>' +
+      '<p class="lc-lead">이 선은 <b>' + meta.name + '</b>이에요 — ' + meta.where + ' <b>' +
+        (meta.meaningPhrase || meta.meaning) + '</b> 의미해요.</p>' +
+      '<p class="lc-body">' + esc(body) + '</p>' +
+      '<div class="lc-ahead"><b>앞으로</b> ' + meta.ahead + '.</div>' +
+      '<div class="lc-kw">' + kw.map(function (k) { return '<span>' + esc(k) + '</span>'; }).join('') + '</div>';
+  }
+
+  function playLineDraw() {
+    const stage = $('#palmStage');
+    if (!stage) return;
+    const groups = $$('.palm-line-group');
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduce) {
+      groups.forEach(function (g) {
+        $$('path', g).forEach(function (p) { p.style.transition = 'none'; p.style.strokeDashoffset = '0'; });
+        const dot = $('.palm-line-dot', g);
+        if (dot) dot.style.opacity = '1';
+      });
+      return;
+    }
+    groups.forEach(function (g, i) {
+      $$('path', g).forEach(function (p) {
+        p.style.transition = 'none';
+        p.style.strokeDashoffset = '100';
+      });
+      const dot = $('.palm-line-dot', g);
+      if (dot) { dot.style.transition = 'none'; dot.style.opacity = '0'; }
+    });
+    void stage.offsetWidth; // 리플로우로 시작값을 확정
+    groups.forEach(function (g, i) {
+      const delay = 0.12 + i * 0.17;
+      $$('path', g).forEach(function (p) {
+        p.style.transition = 'stroke-dashoffset 1.25s cubic-bezier(.32,.9,.3,1) ' + delay + 's, stroke-width .3s ease';
+        p.style.strokeDashoffset = '0';
+      });
+      const dot = $('.palm-line-dot', g);
+      if (dot) {
+        dot.style.transition = 'opacity .35s ease ' + (delay + 1.0) + 's';
+        dot.style.opacity = '1';
+      }
+    });
+  }
+
+  function openVisual() {
+    state.visualFrom = hashScreen();
+    if (!state.visualLine) state.visualLine = 'all';
+    go('visual');
+  }
+
+  function initVisual() {
+    buildPalmSvg();
+    $$('.line-chip').forEach(function (chip) {
+      chip.addEventListener('click', function () { selectLine(chip.dataset.line); });
+    });
+    $$('.palm-tag').forEach(function (tag) {
+      const act = function () { selectLine(tag.dataset.line); };
+      tag.addEventListener('click', act);
+      tag.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); }
+      });
+    });
+    $$('.palm-line-group').forEach(function (g) {
+      g.style.cursor = 'pointer';
+      g.addEventListener('click', function () { selectLine(g.dataset.line); });
+    });
+    const back = $('#visualBack');
+    if (back) back.addEventListener('click', function () {
+      if (state.visualFrom === 'result' && state.reading) go('result', 'replace');
+      else go('home', 'replace');
+    });
+  }
+
   /* ── 초기화 ──────────────────────────────────────────── */
   function init() {
     loadAI();
@@ -947,9 +1266,39 @@
     initForm();
     initPhoto();
     initStars();
+    initVisual();
 
     $('#btnAnalyze').addEventListener('click', startAnalysis);
     $('#btnSample').addEventListener('click', useSample);
+
+    // 로고(팔마) = 어느 화면에서든 메인으로
+    const brand = $('#brandHome');
+    if (brand) brand.addEventListener('click', function () {
+      if (hashScreen() === 'home') { $('#stage').scrollTop = 0; return; }
+      goHome();
+    });
+
+    // 스캔·결과 화면 뒤로가기 버튼
+    const scanBack = $('#scanBack');
+    if (scanBack) scanBack.addEventListener('click', goHome);
+    const resultBack = $('#resultBack');
+    if (resultBack) resultBack.addEventListener('click', goHome);
+
+    // 홈에서 손금선 비주얼 데모로
+    const visualHome = $('#btnVisualHome');
+    if (visualHome) visualHome.addEventListener('click', openVisual);
+
+    // 글로 보기 / 선으로 보기 탭
+    $$('[data-view]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        if (btn.dataset.view === 'visual') {
+          if (hashScreen() !== 'visual') openVisual();
+          return;
+        }
+        if (!state.reading) { toast('먼저 손금 리딩을 시작해 주세요'); go('home'); return; }
+        go('result', hashScreen() === 'visual' ? 'replace' : 'push');
+      });
+    });
 
     $$('[data-close="share"]').forEach(el => el.addEventListener('click', () => closeModal('Share')));
     $('#btnDownloadCard').addEventListener('click', downloadCard);
@@ -977,6 +1326,12 @@
         location.reload();
       });
     }
+
+    // 첫 진입: 해시(#visual 등)로 바로 들어온 경우 그 화면을 열어 준다
+    const start = hashScreen();
+    if (start === 'result') go('home', 'replace');
+    else if (start !== 'home') go(start, 'replace');
+    else applyScreen('home');
   }
 
   if (document.readyState === 'loading') {
