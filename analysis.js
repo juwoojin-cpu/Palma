@@ -8,12 +8,13 @@
 (function (global) {
   'use strict';
 
-  /* ── 4대 손금 정의 ───────────────────────────────────────── */
+  /* ── 5대 손금 정의 ───────────────────────────────────────── */
   const LINES = [
-    { key: 'life',  name: '생명선', en: 'Life Line',  meaning: '체력 · 생활력 · 삶의 기반' },
-    { key: 'head',  name: '두뇌선', en: 'Head Line',  meaning: '사고 · 판단 · 집중' },
-    { key: 'heart', name: '감정선', en: 'Heart Line', meaning: '감정 · 관계 · 애정' },
-    { key: 'wealth',name: '재물선', en: 'Fate Line',  meaning: '금전 · 기회 · 성취' }
+    { key: 'life',  name: '생명선', en: 'Life Line',   meaning: '생명운 · 건강운 · 삶의 기반' },
+    { key: 'head',  name: '두뇌선', en: 'Head Line',   meaning: '판단 · 적성 · 집중' },
+    { key: 'heart', name: '감정선', en: 'Heart Line',  meaning: '배우자운 · 연애운 · 감정' },
+    { key: 'fate',  name: '운명선', en: 'Fate Line',   meaning: '직업운 · 일의 방향 · 성취' },
+    { key: 'wealth',name: '재물선', en: 'Wealth Line', meaning: '금전운 · 수입 · 재물의 흐름' }
   ];
 
   /* ── 손금별 밴드별 해석 ──────────────────────────────────── */
@@ -124,6 +125,33 @@
         ],
         keywords: ['인연', '실력', '새는 돈']
       }
+    },
+
+    fate: {
+      strong: {
+        title: '한길로 뚜렷한 일의 축',
+        body: [
+          '손목 가까이에서 시작해 중지 아래까지 끊김 없이 올라오는 운명선이 보입니다. 어릴 때부터 무엇을 할 사람인지가 비교적 또렷했고, 한 분야를 오래 파고들어 결국 이름이 붙는 타입이에요.',
+          '다만 이 선이 곧게 뻗을수록 중간에 방향을 트는 일이 어렵습니다. 지금 하는 일이 맞는지 흔들릴 때는 “그만둘 이유”보다 “10년 뒤에도 남을 이유”를 먼저 적어 보세요. 그 기록이 이직·창업의 판단을 정확하게 만들어 줍니다.'
+        ],
+        keywords: ['직업운', '한 우물', '성취']
+      },
+      steady: {
+        title: '중간에 방향을 트는 운명선',
+        body: [
+          '운명선이 손바닥 중간에서 한 번 흐려졌다가 다시 이어집니다. 일의 방향이 한 번 바뀌는 손이에요. 그 변화는 실패가 아니라 맞는 자리를 찾아가는 과정으로 읽힙니다.',
+          '올해는 그 전환점이 다시 다가올 수 있습니다. 옮길 곳을 정하기 전에 지금 자리에서 무엇을 얻어 갈 수 있는지 먼저 정리해 보세요. 사람을 통해 새 일이 들어오는 흐름이니, 오래된 인연의 연락을 가볍게 넘기지 마세요.'
+        ],
+        keywords: ['전환점', '이직', '인연']
+      },
+      gentle: {
+        title: '여러 갈래로 열린 일의 길',
+        body: [
+          '운명선이 짧고 여러 갈래로 갈라져 있습니다. 한 직업에 묶이기보다 여러 일을 오가며 자기 자리를 만들어 가는 손이에요. 그만큼 선택지가 많고, 무엇이든 배우는 속도가 빠릅니다.',
+          '다만 갈래가 많을수록 에너지가 흩어지기 쉬워요. 올해는 “지금 가장 잘하는 하나”와 “돈이 되는 하나”를 나눠 적어 보세요. 그 두 개만 남겨도 일의 중심이 잡히고, 남은 힘을 실력을 키우는 데 쓸 수 있습니다.'
+        ],
+        keywords: ['다재다능', '분산', '중심']
+      }
     }
   };
 
@@ -214,7 +242,8 @@
     life:  { emoji: '🌙', name: '실크 아이마스크', tag: '수면 · 회복', reason: '회복이 곧 운입니다. 깊은 잠이 생명선의 기운을 받쳐 줍니다.', query: '실크 아이마스크' },
     head:  { emoji: '📓', name: '가죽 다이어리', tag: '기록 · 정리', reason: '손으로 쓰는 기록은 두뇌선의 판단을 한 겹 정리해 줍니다.', query: '가죽 다이어리' },
     heart: { emoji: '💗', name: '로즈쿼츠 원석', tag: '감정 · 관계', reason: '감정의 온도를 부드럽게 낮춰 주는 돌로 알려져 있습니다.', query: '로즈쿼츠 원석' },
-    wealth:{ emoji: '🧧', name: '붉은 실 팔찌', tag: '재물 · 액땜', reason: '액운을 막고 재물의 흐름을 잇는 전통적인 소품입니다.', query: '붉은 실 팔찌' }
+    wealth:{ emoji: '🧧', name: '붉은 실 팔찌', tag: '재물 · 액땜', reason: '액운을 막고 재물의 흐름을 잇는 전통적인 소품입니다.', query: '붉은 실 팔찌' },
+    fate:  { emoji: '🧭', name: '황동 나침반 키링', tag: '방향 · 직업', reason: '일의 방향을 정할 때 곁에 두면 좋은 소품입니다.', query: '나침반 키링' }
   };
   const LUCKY_EXTRA = [
     { emoji: '🕯️', name: '우드 향 캔들', tag: '기운 정돈', reason: '저녁의 향 하나로 하루의 긴장을 낮춰 보세요.', query: '우드향 캔들' },
@@ -386,22 +415,48 @@
     return '선이 전체적으로 가늘게 이어집니다. 약함이 아니라 쉬어 가라는 신호이니, ' + weakLine.name + '을 돌보는 작은 선택부터 시작해 보세요.';
   }
 
-  /* ── AI 프롬프트 ────────────────────────────────────────── */
+  /* ── AI 프롬프트 (전문 수상학 판독 기준) ──────────────────── */
   function buildPrompt(o) {
     const handLabel = HAND_INFO[o.hand === 'right' ? 'right' : 'left'].label;
-    return [
-      '당신은 20년 경력의 한국 손금 상담가입니다. 첨부된 손바닥 사진을 실제로 관찰해 리딩을 작성하세요.',
+    const handView = o.hand === 'right' ? '현재와 미래의 운' : '타고난 운';
+    const q = o.palmQuality || null;
+    const qLine = q
+      ? '- 손 인식: 손바닥 비율 ' + (q.palmRatio ? q.palmRatio.toFixed(2) : '-') + ', 펴진 손가락 ' + (q.extended != null ? q.extended : '-') + '/4, 정면성 ' + (q.facing === 'palm' ? '손바닥' : q.facing === 'back' ? '손등' : '판별 불가')
+      : '';
+    const imgCount = (o.images && o.images.length) || (o.imageDataUrl ? 1 : 0);
+
+    const lines = [
+      '당신은 동서양 수상학(手相學)을 20년간 연구한 전문 손금 상담가입니다. 첨부된 손바닥 사진을 실제로 관찰해 리딩을 작성하세요.',
+      '',
+      '[첨부 이미지]',
+      imgCount > 1
+        ? '- 1번: 손목~손가락 뿌리를 자동으로 크롭·회전 보정한 손바닥 원본\n- 2번: 같은 손바닥의 고대비 흑백 이미지 — 흐릿한 잔선은 이 이미지를 우선해서 보세요'
+        : '- 손바닥 사진 1장',
+      qLine,
       '',
       '[리딩 대상]',
-      '- 손: ' + handLabel + ' (' + (o.hand === 'right' ? '현재와 미래의 운' : '타고난 운') + ')',
+      '- 손: ' + handLabel + ' (' + handView + ')',
       '- 출생연도: ' + (o.year || '미입력'),
       '- 성별: ' + (o.gender || '미입력'),
       '',
+      '[판독 기준 — 반드시 이 기준으로 관찰한 뒤 쓰세요]',
+      '1) 선의 형태: 길이, 굵기와 깊이, 끊김·연결, 이중선(쌍선), 가지선(위·아래), 섬(島)·십자·삼각·격자·별 문양.',
+      '2) 5대 선의 위치 판독',
+      '   - 생명선(생명운·건강운): 검지 뿌리와 엄지 뿌리 사이 시작점, 엄지두덩(금성구)을 감싸는 폭, 끝이 손목에 닿는지. 폭이 넓으면 활동력·체력, 가늘거나 끊기면 회복 관리가 필요한 신호.',
+      '   - 두뇌선(판단·적성): 생명선과 붙어 시작하면 신중하고 가족 영향이 큰 손, 떨어져 시작하면 독립심과 결단력. 끝이 월구로 내려가면 상상력·창작, 손바닥 중앙에서 멈추면 현실 감각, 위로 휘면 사업 감각.',
+      '   - 감정선(배우자운·연애운): 소지 아래 시작점과 끝의 위치. 끝이 검지 아래면 이상주의·헌신, 중지 아래면 균형·현실, 약지 아래면 담담하고 표현이 적은 애정. 끊김·섬은 관계의 굴곡과 전환 시점.',
+      '   - 운명선(직업운): 손목에서 시작하는지, 중간에 끊기거나 가지로 갈라지는지, 중지 뿌리까지 닿는지. 길고 곧으면 한 우물, 끊기면 전환점, 위로 향한 가지는 새 기회.',
+      '   - 재물선(금전운): 약지(태양구) 아래로 향하는 선, 손바닥 중앙의 상향 가지, 삼각·사각 문양. 여러 개면 수입원이 여럿, 흐리면 인연을 통해 들어오는 재물.',
+      '3) 구(丘) 해석: 금성구(엄지두덩)=생명력·애정, 월구(손목 위 소지 쪽)=상상력·직관, 목성구(검지 아래)=자존심·리더십, 토성구(중지 아래)=책임·절제, 태양구(약지 아래)=명예·재능, 수성구(소지 아래)=재치·사교, 화성구(손바닥 중앙)=추진력. 사진에서 도드라지거나 꺼진 구를 근거로 쓰세요.',
+      '4) 왼손은 타고난 기질과 잠재력, 오른손은 지금의 선택과 앞으로 만들어 갈 운으로 해석하세요.',
+      '',
       '[작성 규칙]',
-      '1. 사진에서 보이는 선의 길이·굵기·끊김·곡선·교차를 근거로 서술하세요. 사진이 흐리면 그 사실을 한 문장으로 언급한 뒤 일반적인 해석을 제시하세요.',
-      '2. 각 reading은 한국어 존댓말 3~4문장. 구체적이고 다정하지만 단정적인 예언(질병·사망·투자 수익 보장)은 금지합니다.',
-      '3. 점수는 55~98 사이 정수. total은 4개 선 점수의 흐름과 어울리게.',
-      '4. 반드시 아래 스키마의 JSON만 출력하세요. 설명, 마크다운, 코드블록 없이 JSON 객체 하나만.',
+      '1. 눈으로 확인한 특징을 먼저 떠올리고, 그 특징에서 해석을 끌어내세요. 사진이 흐리면 그 사실을 한 문장으로 밝힌 뒤 일반적 해석을 제시합니다.',
+      '2. 각 항목의 evidence에는 사진에서 실제로 본 특징을 12~25자로 적으세요. (예: "생명선이 손목까지 이어짐")',
+      '3. 각 reading은 한국어 존댓말 3~4문장, 문단 2개. 다정하지만 구체적으로, 조언은 오늘 해 볼 수 있는 행동으로.',
+      '4. 단정적 예언(질병·사망·투자 수익 보장·이혼 단정)은 금지합니다.',
+      '5. 점수는 55~98 사이 정수. total은 5개 선 점수의 흐름과 어울리게.',
+      '6. 반드시 아래 스키마의 JSON만 출력하세요. 설명, 마크다운, 코드블록 없이 JSON 객체 하나만.',
       '',
       '[JSON 스키마]',
       '{',
@@ -410,17 +465,19 @@
       '  "summary": "총평 2문장",',
       '  "keywords": ["키워드1", "키워드2", "키워드3"],',
       '  "lines": {',
-      '    "life":  {"score": 88, "title": "소제목", "body": ["문단1", "문단2"], "keywords": ["a","b"]},',
-      '    "head":  {"score": 84, "title": "소제목", "body": ["문단1", "문단2"], "keywords": ["a","b"]},',
-      '    "heart": {"score": 91, "title": "소제목", "body": ["문단1", "문단2"], "keywords": ["a","b"]},',
-      '    "wealth":{"score": 79, "title": "소제목", "body": ["문단1", "문단2"], "keywords": ["a","b"]}',
+      '    "life":  {"score": 88, "title": "소제목", "evidence": "사진에서 본 특징", "body": ["문단1", "문단2"], "keywords": ["a","b"]},',
+      '    "head":  {"score": 84, "title": "소제목", "evidence": "사진에서 본 특징", "body": ["문단1", "문단2"], "keywords": ["a","b"]},',
+      '    "heart": {"score": 91, "title": "소제목", "evidence": "사진에서 본 특징", "body": ["문단1", "문단2"], "keywords": ["a","b"]},',
+      '    "fate":  {"score": 80, "title": "소제목", "evidence": "사진에서 본 특징", "body": ["문단1", "문단2"], "keywords": ["a","b"]},',
+      '    "wealth":{"score": 79, "title": "소제목", "evidence": "사진에서 본 특징", "body": ["문단1", "문단2"], "keywords": ["a","b"]}',
       '  },',
       '  "love":  {"title": "소제목", "body": ["문단1", "문단2"], "keywords": ["a","b"]},',
       '  "money": {"title": "소제목", "body": ["문단1", "문단2"], "keywords": ["a","b"]},',
       '  "advice":{"title": "소제목", "body": ["문단1", "문단2"], "keywords": ["a","b"]},',
       '  "lucky": {"color": "행운의 색", "number": 7, "direction": "행운의 방향", "day": "행운의 요일"}',
       '}'
-    ].join('\n');
+    ];
+    return lines.join('\n');
   }
 
   function extractJSON(text) {
@@ -434,25 +491,28 @@
   }
 
   /* ── AI 호출 ────────────────────────────────────────────── */
+  function imageList(o) {
+    if (Array.isArray(o.images) && o.images.length) return o.images.filter(Boolean);
+    return o.imageDataUrl ? [o.imageDataUrl] : [];
+  }
+
   async function callGemini(o) {
     const model = o.model || 'gemini-2.5-flash';
     const url = 'https://generativelanguage.googleapis.com/v1beta/models/' +
       encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(o.apiKey);
-    const base64 = String(o.imageDataUrl).split(',')[1];
-    const mime = (String(o.imageDataUrl).match(/^data:([^;]+);/) || [])[1] || 'image/jpeg';
+    const reqParts = [{ text: buildPrompt(o) }];
+    imageList(o).forEach(function (d) {
+      const base64 = String(d).split(',')[1];
+      const mime = (String(d).match(/^data:([^;]+);/) || [])[1] || 'image/jpeg';
+      if (base64) reqParts.push({ inline_data: { mime_type: mime, data: base64 } });
+    });
 
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        contents: [{
-          role: 'user',
-          parts: [
-            { text: buildPrompt(o) },
-            { inline_data: { mime_type: mime, data: base64 } }
-          ]
-        }],
-        generationConfig: { temperature: 0.9, responseMimeType: 'application/json', maxOutputTokens: 2400 }
+        contents: [{ role: 'user', parts: reqParts }],
+        generationConfig: { temperature: 0.85, responseMimeType: 'application/json', maxOutputTokens: 3000 }
       })
     });
     if (!res.ok) {
@@ -460,13 +520,17 @@
       throw new Error('Gemini ' + res.status + ' · ' + detail.slice(0, 140));
     }
     const data = await res.json();
-    const parts = (((data.candidates || [])[0] || {}).content || {}).parts || [];
-    const text = parts.map(p => p.text || '').join('');
+    const resParts = (((data.candidates || [])[0] || {}).content || {}).parts || [];
+    const text = resParts.map(p => p.text || '').join('');
     return extractJSON(text);
   }
 
   async function callOpenAI(o) {
     const model = o.model || 'gpt-4o-mini';
+    const content = [{ type: 'text', text: buildPrompt(o) }];
+    imageList(o).forEach(function (d) {
+      content.push({ type: 'image_url', image_url: { url: d, detail: 'high' } });
+    });
     const res = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       headers: {
@@ -475,18 +539,12 @@
       },
       body: JSON.stringify({
         model: model,
-        temperature: 0.9,
-        max_tokens: 2200,
+        temperature: 0.85,
+        max_tokens: 2600,
         response_format: { type: 'json_object' },
         messages: [
-          { role: 'system', content: '당신은 한국어 손금 상담가입니다. 반드시 요청된 JSON 스키마로만 응답합니다.' },
-          {
-            role: 'user',
-            content: [
-              { type: 'text', text: buildPrompt(o) },
-              { type: 'image_url', image_url: { url: o.imageDataUrl, detail: 'high' } }
-            ]
-          }
+          { role: 'system', content: '당신은 전문 손금 상담가입니다. 반드시 요청된 JSON 스키마로만 응답합니다.' },
+          { role: 'user', content: content }
         ]
       })
     });
@@ -520,6 +578,7 @@
       if (Number.isFinite(Number(r.score))) merged.score = clamp(Math.round(Number(r.score)), 40, 99);
       merged.band = bandOf(merged.score);
       if (typeof r.title === 'string' && r.title.trim()) merged.title = r.title.trim();
+      if (typeof r.evidence === 'string' && r.evidence.trim()) merged.evidence = r.evidence.trim();
       const body = toParagraphs(r.body || r.reading || r.text);
       if (body.length) merged.body = body;
       if (Array.isArray(r.keywords) && r.keywords.length) merged.keywords = r.keywords.slice(0, 3).map(String);

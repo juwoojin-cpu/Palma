@@ -1,20 +1,41 @@
 {
   "name": "팔마 · AI 손금 리딩",
   "short_name": "팔마",
-  "description": "손바닥 사진 한 장으로 읽는 나의 손금. 생명선·두뇌선·감정선·재물선을 AI가 풀어 드립니다.",
+  "description": "손바닥 사진 한 장으로 읽는 나의 손금. 손바닥을 자동으로 찾아 5대 손금(생명·두뇌·감정·운명·재물)을 AI가 풀어 드립니다.",
   "lang": "ko-KR",
   "dir": "ltr",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "display_override": ["standalone", "minimal-ui"],
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
   "orientation": "portrait",
   "background_color": "#05040f",
   "theme_color": "#05040f",
-  "categories": ["lifestyle", "entertainment"],
+  "categories": [
+    "lifestyle",
+    "entertainment"
+  ],
   "icons": [
-    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ]
 }

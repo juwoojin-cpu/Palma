@@ -28,6 +28,11 @@
     hand: 'left',
     image: null,        // 화면 표시용 dataURL (또는 경로)
     imageForAI: null,   // AI 전송용 축소 dataURL
+    palm: null,         // MediaPipe 손 인식 결과 (palma-vision.js)
+    palmFor: null,      // palm 이 어느 사진에 대한 결과인지
+    palmBusy: null,     // 진행 중인 인식 Promise
+    isSample: false,    // 샘플 체험 모드
+    visualMode: 'photo',// 비주얼 뷰: photo | contrast
     year: '',
     gender: '',
     seed: '',
@@ -257,6 +262,9 @@
     state.image = dataUrl;
     state.imageForAI = forAI || dataUrl;
     state.visualLine = 'all';
+    state.palm = null;
+    state.palmFor = null;
+    hideGate();
     const img = $('#previewImg');
     img.src = dataUrl;
     img.hidden = false;
@@ -268,6 +276,9 @@
   function clearImage() {
     state.image = null;
     state.imageForAI = null;
+    state.palm = null;
+    state.palmFor = null;
+    hideGate();
     const img = $('#previewImg');
     img.hidden = true;
     img.removeAttribute('src');
@@ -310,6 +321,7 @@
   async function applyFile(file) {
     try {
       const url = await fileToImage(file);
+      state.isSample = false;
       setImage(url, url);
       toast('사진이 준비됐어요. 손금 보기를 눌러 주세요');
     } catch (err) {
@@ -318,6 +330,7 @@
   }
 
   async function useSample() {
+    state.isSample = true;
     try {
       const res = await fetch(SAMPLE_SRC);
       const blob = await res.blob();
@@ -333,6 +346,90 @@
       setImage(SAMPLE_SRC, null);
     }
     startAnalysis();
+  }
+
+  /* ── 손바닥 인식 (MediaPipe · palma-vision.js) ─────────── */
+  let visionModule = null;
+  const GATE_FALLBACK = {
+    title: '손바닥이 보이지 않아요',
+    message: '손바닥이 보이지 않아요. 밝은 곳에서 손바닥을 펴고 정면으로 다시 찍어 주세요.'
+  };
+
+  function loadVision() {
+    if (!visionModule) visionModule = import('./palma-vision.js?v=8');
+    return visionModule;
+  }
+
+  // 현재 사진에 대한 손 인식 결과를 확보 (한 번만 실행, 재사용)
+  function ensurePalm() {
+    if (state.palm && state.palmFor === state.image) return Promise.resolve(state.palm);
+    if (state.palmBusy && state.palmFor === state.image) return state.palmBusy;
+    const src = state.image;
+    state.palmFor = src;
+    state.palmBusy = loadVision()
+      .then(function (mod) { return mod.detect(src); })
+      .catch(function (e) { return { ok: false, code: 'vision_unavailable', error: String(e && e.message || e) }; })
+      .then(function (res) {
+        if (state.image === src) state.palm = res;
+        state.palmBusy = null;
+        return res;
+      });
+    return state.palmBusy;
+  }
+
+  function setAnalyzeBusy(on, label) {
+    const btn = $('#btnAnalyze');
+    const sub = $('#btnAnalyzeSub');
+    if (!btn) return;
+    btn.disabled = !!on;
+    btn.classList.toggle('is-busy', !!on);
+    if (sub) sub.textContent = on ? (label || '손바닥을 찾고 있어요…') : '무료 맛보기 · 약 30초';
+  }
+
+  function hideGate() {
+    const g = $('#palmGate');
+    if (g) g.hidden = true;
+  }
+
+  function showGate(info) {
+    const g = $('#palmGate');
+    if (!g) return;
+    const data = info && (info.message || info.title) ? info : GATE_FALLBACK;
+    $('#gateTitle').textContent = data.title || GATE_FALLBACK.title;
+    $('#gateMsg').textContent = data.message || GATE_FALLBACK.message;
+    const thumb = $('#gateThumb');
+    if (info && info.cropDataUrl) {
+      thumb.src = info.cropDataUrl;
+      thumb.hidden = false;
+      thumb.parentNode.classList.add('is-on');
+    } else {
+      thumb.removeAttribute('src');
+      thumb.parentNode.classList.remove('is-on');
+    }
+    g.hidden = false;
+    g.classList.remove('is-in');
+    requestAnimationFrame(function () { g.classList.add('is-in'); });
+    try { g.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
+    toast(data.title || GATE_FALLBACK.title);
+  }
+
+  // 인식 → 검증. 진행 가능하면 true
+  async function runPalmGate() {
+    hideGate();
+    setAnalyzeBusy(true, '손바닥을 찾고 있어요…');
+    let res;
+    try { res = await ensurePalm(); } catch (e) { res = null; }
+    setAnalyzeBusy(false);
+    if (!res) res = { ok: false, code: 'vision_unavailable' };
+
+    if (res.code === 'vision_unavailable') {
+      // 네트워크/CDN 예외는 막지 않고 기존 폴백(사진 전체) 으로 진행
+      state.palm = null;
+      toast('손 인식 도구를 불러오지 못해 사진 전체로 리딩을 진행해요');
+      return true;
+    }
+    if (!res.ok) { showGate(res); return false; }
+    return true;
   }
 
   /* ── 스캔 → 분석 ──────────────────────────────────────── */
@@ -385,7 +482,14 @@
       dz.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-5px)' }, { transform: 'translateX(5px)' }, { transform: 'translateX(0)' }], { duration: 320 });
       return;
     }
-    $('#scanImg').src = state.image;
+    // ① 손바닥 인식·검증 (사진을 올렸을 때만 막는다 — 샘플은 검증 생략)
+    if (state.isSample) {
+      ensurePalm().catch(function () { /* 샘플 인식 실패는 리딩을 막지 않는다 */ });
+    } else {
+      const pass = await runPalmGate();
+      if (!pass) return;
+    }
+    $('#scanImg').src = (state.palm && state.palm.cropDataUrl) ? state.palm.cropDataUrl : state.image;
     state.unlocked = false;
     state.reading = null;
     const token = ++state.runToken;
@@ -398,12 +502,20 @@
     state.seed = String(Date.now()) + Math.random().toString(36).slice(2, 8);
 
     const aiReady = state.ai.provider !== 'demo' && !!state.ai.key[state.ai.provider];
-    const paying = state.imageForAI ? READ.downscaleImage(state.imageForAI, 1024) : Promise.resolve(null);
+    // 크롭·고대비 손바닥을 AI에 함께 전송 (판독 정확도)
+    const aiSources = (state.palm && state.palm.cropDataUrl)
+      ? [state.palm.cropDataUrl, state.palm.contrastDataUrl]
+      : [state.imageForAI || state.image];
+    const paying = aiReady
+      ? Promise.all(aiSources.filter(Boolean).map(function (s) { return READ.downscaleImage(s, 1024); }))
+      : Promise.resolve(null);
 
     const readingPromise = (async function () {
-      const imageDataUrl = aiReady ? await paying : null;
+      const images = aiReady ? await paying : null;
       return READ.analyze({
-        imageDataUrl: imageDataUrl,
+        images: images,
+        imageDataUrl: images && images[0],
+        palmQuality: state.palm ? state.palm.quality : null,
         hand: state.hand,
         year: state.year,
         gender: state.gender,
@@ -447,11 +559,14 @@
   const ICON_UNLOCK = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="4.6" y="10.4" width="14.8" height="9.8" rx="2.6"/><path d="M8.2 10.4V7.9a3.8 3.8 0 0 1 7.2-1.6"/></svg>';
   const ICON_PLAY = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M8.4 5.9c0-1 1.1-1.6 1.9-1L20 11.1c.8.5.8 1.7 0 2.2L10.3 19.2c-.8.6-1.9 0-1.9-1V5.9Z"/></svg>';
   const TEASER_ITEMS = [
-    ['생명선 심층 풀이', '체력과 생활력, 그리고 회복의 리듬'],
-    ['두뇌선 심층 풀이', '판단의 방식과 배움의 결'],
-    ['감정선 심층 풀이', '마음이 향하는 방향과 관계의 온도'],
-    ['재물선 심층 풀이', '돈이 들어오는 통로와 새는 지점'],
-    ['연애 · 재물 · 올해의 조언', '인연의 시기, 사업운, 2026년의 방향']
+    ['생명선 심층 풀이', '생명운·건강운 — 체력과 회복의 리듬'],
+    ['두뇌선 심층 풀이', '판단·적성 — 생각의 결'],
+    ['감정선 심층 풀이', '배우자운·연애운 — 마음이 향하는 방향'],
+    ['운명선 심층 풀이', '직업운 — 일의 방향과 전환점'],
+    ['재물선 심층 풀이', '금전운 — 돈이 들어오는 통로와 새는 지점'],
+    ['연애 · 결혼운', '인연의 시기와 관계의 온도'],
+    ['재물 · 사업운', '수입의 구조와 올해의 흐름'],
+    ['올해의 조언', '2026년의 방향과 행운 포인트']
   ];
 
   function handBadge(reading) {
@@ -499,7 +614,7 @@
       '</div>';
     }).join('');
     return '<section class="card lines-card">' +
-      '<div class="lines-head"><b>4대 손금</b><span>LINE STRENGTH</span></div>' + rows + '</section>';
+      '<div class="lines-head"><b>5대 손금</b><span>LINE STRENGTH</span></div>' + rows + '</section>';
   }
 
   function teaserBlock() {
@@ -508,13 +623,13 @@
     }).join('');
     return '<section class="teaser">' +
       '<div class="teaser-inner">' +
-        '<div class="teaser-title"><span class="teaser-lock-ico">' + ICON_LOCK + '</span>상세 손금 풀이 <em>7개 항목</em></div>' +
+        '<div class="teaser-title"><span class="teaser-lock-ico">' + ICON_LOCK + '</span>상세 손금 풀이 <em>8개 항목</em></div>' +
         '<div class="locked-list">' + rows + '</div>' +
       '</div>' +
       '<div class="teaser-lock">' +
         '<div class="lock-ico">' + ICON_LOCK_BIG + '</div>' +
         '<b>상세 풀이는 아직 잠겨 있어요</b>' +
-        '<small>광고 한 편을 보면 생명선부터 올해의 조언까지<br>7개 항목이 모두 열립니다</small>' +
+        '<small>광고 한 편을 보면 생명선부터 올해의 조언까지<br>8개 항목이 모두 열립니다</small>' +
       '</div>' +
     '</section>';
   }
@@ -525,7 +640,7 @@
         '<span class="btn-label">' + ICON_PLAY + '광고 보고 전체 손금 풀이 열기</span>' +
         '<span class="btn-sub">광고 1편 · 약 15초</span>' +
       '</button>' +
-      '<p class="cta-note">무료 맛보기 · 광고 시청 후 7개 항목 전체 열람</p>' +
+      '<p class="cta-note">무료 맛보기 · 광고 시청 후 8개 항목 전체 열람</p>' +
     '</div>';
   }
 
@@ -533,14 +648,15 @@
     const body = (item.body || []).map(p => '<p>' + esc(p) + '</p>').join('');
     const kw = (item.keywords || []).map(k => '<span>' + esc(k) + '</span>').join('');
     const scoreChip = item.score ? '<span class="score-chip">' + item.score + '점</span>' : '';
-    return '<article class="detail-card' + (idx === 7 ? ' is-advice' : '') + '" style="animation-delay:' + (idx * 40) + 'ms">' +
+    return '<article class="detail-card' + (idx === 8 ? ' is-advice' : '') + '" style="animation-delay:' + (idx * 40) + 'ms">' +
       '<div class="detail-head">' +
         '<span class="detail-no">0' + idx + '</span>' +
         '<b>' + esc(item.name || item.title) + '</b>' +
         scoreChip +
       '</div>' +
-      (idx !== 7 && item.title ? '<div class="detail-sub">' + esc(item.title) + '</div>' : '') +
+      (idx !== 8 && item.title ? '<div class="detail-sub">' + esc(item.title) + '</div>' : '') +
       body +
+      (item.evidence ? '<p class="detail-evidence">사진에서 · ' + esc(item.evidence) + '</p>' : '') +
       (kw ? '<div class="detail-keywords">' + kw + '</div>' : '') +
     '</article>';
   }
@@ -569,14 +685,14 @@
 
   function unlockedBody(reading) {
     const cards = reading.lines.map((l, i) => detailCard({
-      name: l.name, title: l.title, body: l.body, keywords: l.keywords, score: l.score
+      name: l.name, title: l.title, body: l.body, keywords: l.keywords, score: l.score, evidence: l.evidence
     }, i + 1)).join('');
-    const love = detailCard({ name: '연애 · 결혼운', title: reading.love.title, body: reading.love.body, keywords: reading.love.keywords }, 5);
-    const money = detailCard({ name: '재물 · 사업운', title: reading.money.title, body: reading.money.body, keywords: reading.money.keywords }, 6);
-    const advice = detailCard({ name: '올해의 조언', title: reading.advice.title, body: reading.advice.body, keywords: reading.advice.keywords }, 7);
+    const love = detailCard({ name: '연애 · 결혼운', title: reading.love.title, body: reading.love.body, keywords: reading.love.keywords }, 6);
+    const money = detailCard({ name: '재물 · 사업운', title: reading.money.title, body: reading.money.body, keywords: reading.money.keywords }, 7);
+    const advice = detailCard({ name: '올해의 조언', title: reading.advice.title, body: reading.advice.body, keywords: reading.advice.keywords }, 8);
 
     const lucky = reading.lucky || {};
-    return '<div class="unlocked-banner">' + ICON_UNLOCK + '<b>잠금 해제 완료</b><span>7개 항목 전체 풀이가 열렸습니다</span></div>' +
+    return '<div class="unlocked-banner">' + ICON_UNLOCK + '<b>잠금 해제 완료</b><span>8개 항목 전체 풀이가 열렸습니다</span></div>' +
       '<div class="detail-list">' + cards + love + money + advice + '</div>' +
       '<section class="card lines-card" style="margin-top:12px">' +
         '<div class="lines-head"><b>올해의 행운 포인트</b><span>2026 LUCKY</span></div>' +
@@ -886,11 +1002,11 @@
     ctx.lineTo(W - 140, 730);
     ctx.stroke();
 
-    // 4대 손금
-    const startY = 790;
+    // 5대 손금
+    const startY = 782;
     const barX = 300, barW = 560;
     reading.lines.forEach(function (line, i) {
-      const y = startY + i * 92;
+      const y = startY + i * 72;
       ctx.textAlign = 'left';
       ctx.font = '400 30px "Noto Sans CJK KR", sans-serif';
       ctx.fillStyle = 'rgba(241,236,249,.9)';
@@ -918,7 +1034,7 @@
     ctx.font = '400 24px "Noto Sans CJK KR", sans-serif';
     ctx.fillStyle = 'rgba(167,158,194,.85)';
     const lucky = reading.lucky || {};
-    ctx.fillText('행운의 색 ' + lucky.color + '   ·   행운의 숫자 ' + lucky.number + '   ·   ' + lucky.day, W / 2, 1180);
+    ctx.fillText('행운의 색 ' + lucky.color + '   ·   행운의 숫자 ' + lucky.number + '   ·   ' + lucky.day, W / 2, 1186);
 
     // 푸터
     ctx.fillStyle = 'rgba(232,201,139,.75)';
@@ -1017,47 +1133,57 @@
   }
 
   /* ── 손금선 비주얼 뷰 ──────────────────────────────────
-     손바닥 사진(또는 샘플) 위에 4대 손금을 SVG 곡선으로 그리고,
-     선·칩 선택에 따라 하이라이트와 설명 카드를 바꿔 준다. */
+     MediaPipe가 잡은 실제 랜드마크(손목·손가락 뿌리)로 크롭·회전 보정한
+     손바닥 위에 5대 손금선을 그린다. 손 인식이 불가능할 때만
+     샘플 고정 좌표(아래 LEGACY_PTS)로 폴백한다. */
   const LINE_VIS = {
     life: {
-      name: '생명선', en: 'LIFE LINE', color: '#ff7a8a', tag: [77, 41],
-      pts: [[795, 645], [798, 720], [778, 820], [746, 920], [720, 1010], [706, 1090], [716, 1155]],
-      where: '엄지 뿌리에서 손목으로 흐르는 곳은', meaning: '타고난 체력과 생활력', meaningPhrase: '타고난 체력과 생활력을',
-      ahead: '회복의 리듬을 챙길수록 이 선의 기운이 더 단단해져요',
+      name: '생명선', en: 'LIFE LINE · 생명·건강', color: '#ff7a8a',
+      legacy: [[765.5, 753.3], [731.4, 870.1], [691.7, 978.1], [645.7, 1080.3], [610.2, 1161.0]],
+      where: '엄지 뿌리에서 엄지두덩을 감싸며 손목으로 흐르는 곳은', meaning: '타고난 체력과 건강의 기초', meaningPhrase: '타고난 체력과 건강의 기초를',
+      ahead: '잠과 식사를 지키는 만큼 이 선의 기운이 단단해져요',
       title: '뿌리 깊은 생명력',
       body: '힘있게 이어지는 생명선은 타고난 체력과 회복력을 보여 줘요. 잠이 조금 부족해도 다음 날이면 컨디션을 되찾는 편이고, 몸이 보내는 작은 신호를 일찍 알아채는 감각이 있어요.',
       kw: ['회복력', '생활력', '기운']
     },
     head: {
-      name: '두뇌선', en: 'HEAD LINE', color: '#5ecbff', tag: [19, 65],
-      pts: [[795, 662], [722, 702], [622, 750], [505, 796], [405, 828], [338, 848]],
-      where: '손바닥을 가로지르는 곳은', meaning: '생각하고 판단하는 방식', meaningPhrase: '생각하고 판단하는 방식을',
+      name: '두뇌선', en: 'HEAD LINE · 판단·적성', color: '#5ecbff',
+      legacy: [[740.7, 807.1], [661.4, 784.3], [568.9, 785.4], [457.1, 823.9], [325.2, 856.9]],
+      where: '손바닥을 가로질러 소지 아래로 뻗는 곳은', meaning: '생각하고 판단하는 방식과 적성', meaningPhrase: '생각하고 판단하는 방식과 적성을',
       ahead: '배운 것을 작은 결정으로 옮길수록 기회를 붙잡게 돼요',
       title: '선명한 사고, 빠른 판단',
       body: '길고 또렷한 두뇌선은 생각을 정리해 말로 옮기는 힘을 보여 줘요. 회의나 협상에서 상대의 신뢰를 얻기 쉽고, 배움에 쓴 시간이 두 배로 돌아오는 손이에요.',
       kw: ['판단력', '학습', '표현력']
     },
     heart: {
-      name: '감정선', en: 'HEART LINE', color: '#ff9ad8', tag: [21, 50],
-      pts: [[305, 742], [420, 726], [545, 694], [650, 668], [726, 652]],
-      where: '새끼손가락 아래에서 검지 쪽으로 휘어 오르는 곳은', meaning: '감정과 관계의 온도', meaningPhrase: '감정과 관계의 온도를',
+      name: '감정선', en: 'HEART LINE · 배우자·감정', color: '#ff9ad8',
+      legacy: [[313.2, 817.9], [424.1, 779.3], [567.3, 730.3], [593.4, 678.9], [611.4, 663.2]],
+      where: '소지 아래 외곽에서 검지·중지 사이로 휘어 오르는 곳은', meaning: '감정의 온도와 배우자·연애의 흐름', meaningPhrase: '감정의 온도와 배우자·연애의 흐름을',
       ahead: '마음이 편한 사람 곁에서 인연이 오래 머물러요',
       title: '깊고 따뜻한 마음',
       body: '검지 쪽으로 부드럽게 휘어 오르는 감정선은 마음의 폭과 표현 방식을 보여 줘요. 사람들이 곁에서 편안함을 느끼고, 한번 마음을 주면 깊고 오래 가는 타입이에요.',
       kw: ['애정', '관계', '표현']
     },
+    fate: {
+      name: '운명선', en: 'FATE LINE · 직업·운명', color: '#b48bff',
+      legacy: [[542.9, 1201.7], [541.4, 1036.8], [546.6, 866.7], [551.8, 696.6]],
+      where: '손목 가운데에서 중지 뿌리로 곧게 올라가는 곳은', meaning: '일의 방향과 직업운, 전환점', meaningPhrase: '일의 방향과 직업운을',
+      ahead: '한 번의 선택이 오래 남는 일이 되어요',
+      title: '곧게 뻗은 일의 축',
+      body: '손목에서 중지 아래로 이어지는 운명선은 일의 방향과 성취의 흐름을 보여 줘요. 중간에 끊김이 적을수록 한 우물을 깊게 파는 힘이 있고, 그 집중이 결국 이름이 되는 손이에요.',
+      kw: ['직업운', '집중', '전환점']
+    },
     wealth: {
-      name: '재물선', en: 'FATE LINE', color: '#f5cf7e', tag: [42, 90],
-      pts: [[618, 1205], [600, 1100], [606, 990], [612, 880], [614, 780], [620, 688], [626, 648]],
-      where: '손목 가운데에서 중지 아래로 뻗는 곳은', meaning: '돈이 들어오는 통로와 일의 성취', meaningPhrase: '돈이 들어오는 통로와 일의 성취를',
+      name: '재물선', en: 'WEALTH LINE · 금전·재물', color: '#f5cf7e',
+      legacy: [[509.1, 1013.3], [490.1, 880.5], [470.7, 758.7], [442.0, 670.9]],
+      where: '손바닥 중앙에서 약지 뿌리 쪽으로 올라가는 곳은', meaning: '돈이 들어오는 통로와 금전운', meaningPhrase: '돈이 들어오는 통로와 금전운을',
       ahead: '한 번의 선택이 오래 남는 수입으로 이어져요',
       title: '반듯하게 트인 재물의 길',
-      body: '손목에서 곧게 올라오는 재물선은 기회를 붙잡는 힘을 보여 줘요. 돈이 들어오는 통로가 뚜렷하고, 한 번 맺은 인연이 오래 남는 수입으로 이어지는 손이에요.',
+      body: '손바닥 중앙에서 약지 아래로 올라오는 재물선은 기회를 붙잡는 힘을 보여 줘요. 돈이 들어오는 통로가 뚜렷하고, 한 번 맺은 인연이 오래 남는 수입으로 이어지는 손이에요.',
       kw: ['기회', '성취', '수입']
     }
   };
-  const LINE_ORDER = ['life', 'head', 'heart', 'wealth'];
+  const LINE_ORDER = ['life', 'head', 'heart', 'fate', 'wealth'];
 
   function smoothPath(pts) {
     if (!pts || pts.length < 2) return '';
@@ -1075,25 +1201,41 @@
     return d;
   }
 
-  function buildPalmSvg() {
+  /* points: {key:[[x,y],...]} (viewBox 좌표) — 없으면 선을 지운다 */
+  function buildPalmSvg(points, w, h) {
     LINE_ORDER.forEach(function (key) {
       const meta = LINE_VIS[key];
       const g = $('.palm-line-group[data-line="' + key + '"]');
       if (!g) return;
-      const d = smoothPath(meta.pts);
+      const pts = points && points[key];
+      const d = pts ? smoothPath(pts) : '';
       $$('path', g).forEach(function (p) { p.setAttribute('d', d); });
       const dot = $('.palm-line-dot', g);
       if (dot) {
-        dot.setAttribute('cx', meta.pts[0][0]);
-        dot.setAttribute('cy', meta.pts[0][1]);
+        if (pts && pts.length) { dot.setAttribute('cx', pts[0][0]); dot.setAttribute('cy', pts[0][1]); dot.style.display = ''; }
+        else dot.style.display = 'none';
         dot.style.fill = meta.color;
       }
       const tag = $('.palm-tag[data-line="' + key + '"]');
       if (tag) {
-        tag.style.left = meta.tag[0] + '%';
-        tag.style.top = meta.tag[1] + '%';
+        if (pts && pts.length) {
+          const t = pts[Math.floor((pts.length - 1) * 0.45)];
+          tag.style.left = (t[0] / w * 100).toFixed(2) + '%';
+          tag.style.top = (t[1] / h * 100).toFixed(2) + '%';
+          tag.hidden = false;
+        } else {
+          tag.hidden = true;
+        }
       }
     });
+  }
+
+  function setPalmBadge(text, tone) {
+    const el = $('#palmBadge');
+    if (!el) return;
+    el.textContent = text;
+    el.classList.toggle('is-live', tone === 'live');
+    el.classList.toggle('is-warn', tone === 'warn');
   }
 
   function readingLine(key) {
@@ -1101,18 +1243,93 @@
     return state.reading.lines.filter(function (l) { return l.key === key; })[0] || null;
   }
 
+  function hasLandmarks() {
+    return !!(state.palm && state.palm.ok && state.palm.lines && state.palm.crop && state.palm.cropDataUrl);
+  }
+
+  /* 손바닥 사진·좌표·토글 상태를 화면에 반영 */
+  function applyVisualSource() {
+    const stage = $('#palmStage');
+    const img = $('#visualImg');
+    const svg = $('#palmSvg');
+    if (!stage || !img || !svg) return;
+    const v = hasLandmarks() ? state.palm : null;
+    const isSample = !state.image || !!state.isSample;
+
+    if (v) {
+      const w = v.crop.w, h = v.crop.h;
+      stage.style.setProperty('--arw', String(w));
+      stage.style.setProperty('--arh', String(h));
+      stage.style.setProperty('--par', (w / h).toFixed(4));
+      stage.classList.add('is-landmark');
+      svg.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
+      buildPalmSvg(v.lines, w, h);
+      const useContrast = state.visualMode === 'contrast' && !!v.contrastDataUrl;
+      img.src = useContrast ? v.contrastDataUrl : v.cropDataUrl;
+      img.alt = useContrast ? '고대비 흑백으로 강조한 손바닥' : '손 인식으로 자동 크롭한 손바닥';
+      $('#palmSource').textContent = (isSample ? '샘플 손바닥' : '내 사진') + (useContrast ? ' · 고대비' : ' · 자동 크롭');
+      setPalmBadge(useContrast ? '고대비 흑백' : '손 인식 · 자동 크롭', 'live');
+    } else if (isSample) {
+      // 폴백: 손 인식이 불가능할 때만 쓰는 샘플 기준 예시 좌표
+      stage.style.removeProperty('--arw');
+      stage.style.removeProperty('--arh');
+      stage.style.removeProperty('--par');
+      stage.classList.remove('is-landmark');
+      svg.setAttribute('viewBox', '0 0 1122 1402');
+      const pts = {};
+      LINE_ORDER.forEach(function (k) { pts[k] = LINE_VIS[k].legacy; });
+      buildPalmSvg(pts, 1122, 1402);
+      img.src = SAMPLE_SRC;
+      img.alt = '샘플 손바닥 사진';
+      $('#palmSource').textContent = '샘플 손바닥 · 예시';
+      setPalmBadge('예시 좌표', 'warn');
+    } else {
+      // 내 사진인데 손 인식이 안 된 경우: 선을 그리지 않는다
+      stage.style.removeProperty('--arw');
+      stage.style.removeProperty('--arh');
+      stage.style.removeProperty('--par');
+      stage.classList.remove('is-landmark');
+      svg.setAttribute('viewBox', '0 0 1122 1402');
+      buildPalmSvg(null, 1122, 1402);
+      img.src = state.image;
+      img.alt = '내가 올린 손바닥 사진';
+      $('#palmSource').textContent = '내 사진';
+      setPalmBadge(state.palmBusy ? '손 인식 중…' : '손 인식 안 됨', 'warn');
+    }
+
+    // 고대비 토글 상태 동기화
+    const canContrast = !!(v && v.contrastDataUrl);
+    $$('#palmMode .mode-btn').forEach(function (b) {
+      const on = b.dataset.mode === state.visualMode && (b.dataset.mode !== 'contrast' || canContrast);
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-selected', String(on));
+      b.disabled = b.dataset.mode === 'contrast' && !canContrast;
+    });
+    const note = $('#visualNote');
+    if (note) {
+      note.textContent = v
+        ? '손 인식이 잡은 손목·손가락 뿌리 좌표를 기준으로 선을 그렸어요.'
+        : isSample
+          ? '손 인식 도구를 불러오지 못해 샘플 기준 예시 좌표로 보여 드려요.'
+          : '손 인식 도구를 불러오지 못해 이 사진에는 손금선을 그리지 못했어요.';
+    }
+  }
+
   function prepareVisual() {
     if (!state.visualLine) state.visualLine = 'all';
-    const img = $('#visualImg');
-    if (img) {
-      const src = state.image || SAMPLE_SRC;
-      if (img.getAttribute('src') !== src) img.src = src;
-      img.alt = state.image ? '내가 올린 손바닥 사진' : '샘플 손바닥 사진';
-    }
-    const srcChip = $('#palmSource');
-    if (srcChip) srcChip.textContent = state.image ? '내 사진' : '샘플 손바닥';
+    applyVisualSource();
     applyLineFocus(state.visualLine);
     renderLineCard(state.visualLine);
+    // 손 인식이 아직이면 백그라운드로 시작 → 끝나면 다시 그린다
+    const src = state.image || SAMPLE_SRC;
+    if (!(state.palm && state.palmFor === src && state.palm.ok)) {
+      setPalmBadge('손 인식 중…');
+      ensurePalm(src).then(function () {
+        if (hashScreen() !== 'visual') return;
+        applyVisualSource();
+        requestAnimationFrame(playLineDraw);
+      }).catch(function () {});
+    }
   }
 
   function applyLineFocus(key) {
@@ -1138,7 +1355,6 @@
     state.visualLine = key;
     applyLineFocus(key);
     renderLineCard(key);
-    // 같은 선을 다시 눌렀을 때도 카드가 부드럽게 다시 나타나도록
     const card = $('#lineCard');
     if (card) {
       card.style.animation = 'none';
@@ -1163,13 +1379,13 @@
         '</div>';
       }).join('');
       card.innerHTML =
-        '<div class="lc-head"><span class="lc-badge" style="--c:#e8c98b">4개의 선<em>ALL LINES</em></span>' +
+        '<div class="lc-head"><span class="lc-badge" style="--c:#e8c98b">5개의 선<em>ALL LINES</em></span>' +
           (r ? '<span class="lc-score">총운 ' + r.total + '점</span>' : '') +
         '</div>' +
-        '<h3>' + (r ? esc(r.headline) : '네 개의 선이 함께 만드는 지금의 나') + '</h3>' +
+        '<h3>' + (r ? esc(r.headline) : '다섯 개의 선이 함께 만드는 지금의 나') + '</h3>' +
         '<p class="lc-lead">' + (r
           ? esc(r.summary)
-          : '생명선은 체력, 두뇌선은 판단, 감정선은 관계, 재물선은 기회를 보여 줘요. 사진 위의 선이나 아래 칩을 탭하면 그 선에 담긴 이야기를 하나씩 들을 수 있어요.') + '</p>' +
+          : '생명선은 체력과 건강, 두뇌선은 판단과 적성, 감정선은 배우자·연애, 운명선은 직업, 재물선은 금전을 보여 줘요. 사진 위의 선이나 아래 칩을 탭하면 그 선에 담긴 이야기를 하나씩 들을 수 있어요.') + '</p>' +
         '<div class="lc-mini">' + rows + '</div>';
       return;
     }
@@ -1180,6 +1396,8 @@
     const title = line ? line.title : meta.title;
     const body = line ? line.body[0] : meta.body;
     const kw = (line && line.keywords && line.keywords.length) ? line.keywords : meta.kw;
+    const ev = line && line.evidence
+      ? '<p class="lc-ev"><b>사진에서</b> ' + esc(line.evidence) + '</p>' : '';
 
     card.innerHTML =
       '<div class="lc-head">' +
@@ -1190,6 +1408,7 @@
       '<p class="lc-lead">이 선은 <b>' + meta.name + '</b>이에요 — ' + meta.where + ' <b>' +
         (meta.meaningPhrase || meta.meaning) + '</b> 의미해요.</p>' +
       '<p class="lc-body">' + esc(body) + '</p>' +
+      ev +
       '<div class="lc-ahead"><b>앞으로</b> ' + meta.ahead + '.</div>' +
       '<div class="lc-kw">' + kw.map(function (k) { return '<span>' + esc(k) + '</span>'; }).join('') + '</div>';
   }
@@ -1207,7 +1426,7 @@
       });
       return;
     }
-    groups.forEach(function (g, i) {
+    groups.forEach(function (g) {
       $$('path', g).forEach(function (p) {
         p.style.transition = 'none';
         p.style.strokeDashoffset = '100';
@@ -1215,16 +1434,16 @@
       const dot = $('.palm-line-dot', g);
       if (dot) { dot.style.transition = 'none'; dot.style.opacity = '0'; }
     });
-    void stage.offsetWidth; // 리플로우로 시작값을 확정
+    void stage.offsetWidth;
     groups.forEach(function (g, i) {
-      const delay = 0.12 + i * 0.17;
+      const delay = 0.12 + i * 0.15;
       $$('path', g).forEach(function (p) {
-        p.style.transition = 'stroke-dashoffset 1.25s cubic-bezier(.32,.9,.3,1) ' + delay + 's, stroke-width .3s ease';
+        p.style.transition = 'stroke-dashoffset 1.1s cubic-bezier(.32,.9,.3,1) ' + delay + 's, stroke-width .3s ease';
         p.style.strokeDashoffset = '0';
       });
       const dot = $('.palm-line-dot', g);
       if (dot) {
-        dot.style.transition = 'opacity .35s ease ' + (delay + 1.0) + 's';
+        dot.style.transition = 'opacity .35s ease ' + (delay + 0.9) + 's';
         dot.style.opacity = '1';
       }
     });
@@ -1236,8 +1455,17 @@
     go('visual');
   }
 
+  function setVisualMode(mode) {
+    if (mode === 'contrast' && !(hasLandmarks() && state.palm.contrastDataUrl)) {
+      toast('고대비 사진은 손 인식이 된 뒤에 볼 수 있어요');
+      return;
+    }
+    state.visualMode = mode === 'contrast' ? 'contrast' : 'photo';
+    applyVisualSource();
+  }
+
   function initVisual() {
-    buildPalmSvg();
+    buildPalmSvg(null, 1122, 1402);
     $$('.line-chip').forEach(function (chip) {
       chip.addEventListener('click', function () { selectLine(chip.dataset.line); });
     });
@@ -1251,6 +1479,9 @@
     $$('.palm-line-group').forEach(function (g) {
       g.style.cursor = 'pointer';
       g.addEventListener('click', function () { selectLine(g.dataset.line); });
+    });
+    $$('#palmMode .mode-btn').forEach(function (b) {
+      b.addEventListener('click', function () { setVisualMode(b.dataset.mode); });
     });
     const back = $('#visualBack');
     if (back) back.addEventListener('click', function () {
@@ -1303,6 +1534,12 @@
     $$('[data-close="share"]').forEach(el => el.addEventListener('click', () => closeModal('Share')));
     $('#btnDownloadCard').addEventListener('click', downloadCard);
     $('#btnShareCard').addEventListener('click', shareCard);
+
+    // 손바닥 재촬영 안내 패널
+    const gateCam = $('#gateCamera');
+    if (gateCam) gateCam.addEventListener('click', function () { $('#cameraInput').click(); });
+    const gateUp = $('#gateUpload');
+    if (gateUp) gateUp.addEventListener('click', function () { $('#fileInput').click(); });
 
     // ESC 로 모달 닫기
     document.addEventListener('keydown', function (e) {

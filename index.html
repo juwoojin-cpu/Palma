@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=7">
+<link rel="stylesheet" href="styles.css?v=8">
 </head>
 <body>
 <canvas id="starfield" class="starfield" aria-hidden="true"></canvas>
@@ -49,7 +49,7 @@
       <div class="home-head">
         <p class="eyebrow">2026 · 오늘의 손금 리딩</p>
         <h1>손바닥에 새겨진<br><span class="accent">운명의 선</span>을 읽다</h1>
-        <p class="lede">사진 한 장이면 충분해요. AI가 생명선·두뇌선·감정선·재물선을 차례로 짚어 드립니다.</p>
+        <p class="lede">사진 한 장이면 충분해요. 손바닥을 찾아 자동으로 잘라 낸 뒤, AI가 생명선·두뇌선·감정선·운명선·재물선을 차례로 짚어 드립니다.</p>
       </div>
 
       <section class="card hand-card" aria-labelledby="handLabel">
@@ -113,10 +113,22 @@
         </label>
       </div>
 
+      <div class="palm-gate" id="palmGate" hidden>
+        <div class="gate-thumb"><img id="gateThumb" alt="방금 올린 손바닥 사진"></div>
+        <div class="gate-body">
+          <b id="gateTitle">손바닥이 보이지 않아요</b>
+          <p id="gateMsg">밝은 곳에서 손바닥을 펴고 정면으로 다시 찍어 주세요.</p>
+          <div class="gate-acts">
+            <button class="btn-ghost gate-btn" id="gateCamera" type="button">다시 찍기</button>
+            <button class="btn-ghost gate-btn" id="gateUpload" type="button">사진 다시 선택</button>
+          </div>
+        </div>
+      </div>
+
       <div class="cta-stack">
         <button class="btn-primary" id="btnAnalyze">
           <span class="btn-label">손금 보기</span>
-          <span class="btn-sub">무료 맛보기 · 약 30초</span>
+          <span class="btn-sub" id="btnAnalyzeSub">무료 맛보기 · 약 30초</span>
         </button>
         <div class="cta-links">
           <button class="btn-link" id="btnSample">샘플 손금으로 바로 체험하기 <span aria-hidden="true">→</span></button>
@@ -193,8 +205,16 @@
 
       <div class="visual-head">
         <p class="eyebrow">PALM LINES · VISUAL</p>
-        <h2>사진 위에 그린 <span class="accent">4대 손금</span></h2>
-        <p class="visual-lede">선을 탭하면 그 선에 담긴 이야기가 사진 아래에 나타나요.</p>
+        <h2>사진 위에 그린 <span class="accent">5대 손금</span></h2>
+        <p class="visual-lede">손 인식이 잡은 실제 손가락 뿌리 좌표를 기준으로 그렸어요. 선을 탭하면 그 선에 담긴 이야기가 나타납니다.</p>
+      </div>
+
+      <div class="palm-tools">
+        <div class="mode-toggle" id="palmMode" role="tablist" aria-label="사진 보기 방식">
+          <button class="mode-btn is-on" type="button" role="tab" data-mode="photo" aria-selected="true">원본 손바닥</button>
+          <button class="mode-btn" type="button" role="tab" data-mode="contrast" aria-selected="false">고대비 흑백</button>
+        </div>
+        <span class="palm-badge" id="palmBadge">손 인식 대기</span>
       </div>
 
       <div class="palm-board card">
@@ -223,6 +243,11 @@
               <path class="palm-line" pathLength="100" d=""/>
               <circle class="palm-line-dot" r="9" cx="0" cy="0"/>
             </g>
+            <g class="palm-line-group" data-line="fate">
+              <path class="palm-line-halo" pathLength="100" d=""/>
+              <path class="palm-line" pathLength="100" d=""/>
+              <circle class="palm-line-dot" r="9" cx="0" cy="0"/>
+            </g>
             <g class="palm-line-group" data-line="wealth">
               <path class="palm-line-halo" pathLength="100" d=""/>
               <path class="palm-line" pathLength="100" d=""/>
@@ -232,20 +257,22 @@
           <span class="palm-tag" data-line="life" role="button" tabindex="0">생명선</span>
           <span class="palm-tag" data-line="head" role="button" tabindex="0">두뇌선</span>
           <span class="palm-tag" data-line="heart" role="button" tabindex="0">감정선</span>
+          <span class="palm-tag" data-line="fate" role="button" tabindex="0">운명선</span>
           <span class="palm-tag" data-line="wealth" role="button" tabindex="0">재물선</span>
         </div>
       </div>
 
       <div class="line-chips" id="lineChips" role="tablist" aria-label="손금선 선택">
         <button class="line-chip is-on" type="button" role="tab" aria-selected="true" data-line="all">전체</button>
-        <button class="line-chip" type="button" role="tab" aria-selected="false" data-line="life"><i style="--c:#ff7a8a" aria-hidden="true"></i>생명선</button>
-        <button class="line-chip" type="button" role="tab" aria-selected="false" data-line="head"><i style="--c:#5ecbff" aria-hidden="true"></i>두뇌선</button>
-        <button class="line-chip" type="button" role="tab" aria-selected="false" data-line="heart"><i style="--c:#ff9ad8" aria-hidden="true"></i>감정선</button>
-        <button class="line-chip" type="button" role="tab" aria-selected="false" data-line="wealth"><i style="--c:#f5cf7e" aria-hidden="true"></i>재물선</button>
+        <button class="line-chip" type="button" role="tab" aria-selected="false" data-line="life"><i style="--c:#ff7a8a" aria-hidden="true"></i>생명·건강</button>
+        <button class="line-chip" type="button" role="tab" aria-selected="false" data-line="head"><i style="--c:#5ecbff" aria-hidden="true"></i>두뇌</button>
+        <button class="line-chip" type="button" role="tab" aria-selected="false" data-line="heart"><i style="--c:#ff9ad8" aria-hidden="true"></i>배우자·감정</button>
+        <button class="line-chip" type="button" role="tab" aria-selected="false" data-line="fate"><i style="--c:#b48bff" aria-hidden="true"></i>직업·운명</button>
+        <button class="line-chip" type="button" role="tab" aria-selected="false" data-line="wealth"><i style="--c:#f5cf7e" aria-hidden="true"></i>금전·재물</button>
       </div>
 
       <article class="line-card" id="lineCard" aria-live="polite"></article>
-      <p class="visual-note">선의 위치는 손바닥 비율을 기준으로 그린 예시예요. 손금은 사람마다 조금씩 달라요.</p>
+      <p class="visual-note" id="visualNote">손 인식이 잡은 손가락 뿌리·손목 좌표를 기준으로 선을 그려요. 손금은 사람마다 조금씩 달라요.</p>
     </section>
 
   </main>
@@ -344,8 +371,8 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="adAdapter.js?v=7"></script>
-<script src="analysis.js?v=7"></script>
-<script src="app.js?v=7"></script>
+<script src="adAdapter.js?v=8"></script>
+<script src="analysis.js?v=8"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>
