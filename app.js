@@ -1245,7 +1245,9 @@
   }
 
   function hasLandmarks() {
-    return !!(state.palm && state.palm.ok && state.palm.lines && state.palm.crop && state.palm.cropDataUrl);
+    const src = state.image || SAMPLE_SRC;
+    return !!(state.palm && state.palmFor === src && state.palm.ok &&
+      state.palm.lines && state.palm.crop && state.palm.cropDataUrl);
   }
 
   /* 손바닥 사진·좌표·토글 상태를 화면에 반영 */
