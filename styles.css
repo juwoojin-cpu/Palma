@@ -19,6 +19,20 @@
   --radius:22px;
   --serif:"Noto Serif KR","Noto Serif CJK KR","Apple SD Gothic Neo","Nanum Myeongjo","Malgun Gothic",serif;
   --sans:"Pretendard Variable",Pretendard,-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR","Malgun Gothic",sans-serif;
+  /* 홈 화면 세로 리듬 — 화면 높이에 따라 여백·간격이 함께 늘어난다 */
+  --home-pad:clamp(10px, 1.9vh, 22px);    /* 헤더 아래 · 하단(세이프에어리어 위) 기본 여백 */
+  --home-gap:clamp(10px, 1.3vh, 17px);    /* 섹션 사이 간격 */
+  --home-gap-sm:clamp(7px, 1vh, 12px);    /* 문단·고지문처럼 작은 간격 */
+  --drop-min:clamp(94px, 11.2vh, 190px);  /* 손바닥 사진 영역 최소 높이(남는 높이는 여기가 흡수) */
+}
+/* 세로가 긴 폰(예: 440×956)은 위아래 여백을 조금 더 넉넉하게.
+   데스크톱은 844px 고정 프레임이라 폰 기본 리듬을 그대로 쓴다. */
+@media (min-height:900px) and (max-width:639.98px){
+  :root{
+    --home-pad:clamp(18px, 2.6vh, 28px);
+    --home-gap:clamp(14px, 1.9vh, 22px);
+    --home-gap-sm:clamp(9px, 1.3vh, 15px);
+  }
 }
 
 *,*::before,*::after{box-sizing:border-box;}
@@ -131,7 +145,14 @@ ul{margin:0; padding:0; list-style:none;}
 .stage::-webkit-scrollbar{display:none;}
 .screen{display:none; padding:14px 18px calc(26px + env(safe-area-inset-bottom, 0px));}
 .screen.is-active{display:block; animation:screenIn .45s ease both;}
-#screen-home.is-active{display:flex; flex-direction:column; justify-content:center; min-height:100%;}
+/* 홈: 남은 높이를 채우는 세로 flex. 위·아래 여백은 화면 높이에 비례(clamp)하고,
+   사진 영역(.photo-picker)이 남는 높이를 흡수해 작은 폰은 스크롤, 큰 폰은 위아래 균형 있게 꽉 찬다. */
+#screen-home.is-active{
+  display:flex; flex-direction:column; justify-content:flex-start;
+  min-height:100%;
+  padding-top:var(--home-pad);
+  padding-bottom:calc(env(safe-area-inset-bottom, 0px) + var(--home-pad));
+}
 @keyframes screenIn{from{opacity:0; transform:translateY(10px);}to{opacity:1; transform:none;}}
 
 /* ── 공통 텍스트 ── */
@@ -152,14 +173,14 @@ ul{margin:0; padding:0; list-style:none;}
 .hint::before{content:""; position:absolute; left:0; top:5px; bottom:5px; width:1px; background:linear-gradient(var(--gold),transparent);}
 
 /* ── STEP 1 · 홈 ── */
-.home-head{padding:2px 2px 0;}
+.home-head{padding:0 2px;}
 .home-head h1{
   font-family:var(--serif); font-weight:600; font-size:25px; line-height:1.4;
-  letter-spacing:-.012em; margin-top:8px; color:#fff;
+  letter-spacing:-.012em; margin-top:var(--home-gap-sm); color:#fff;
 }
-.home-head .lede{font-size:11px; line-height:1.65; color:var(--muted); margin-top:7px;}
+.home-head .lede{font-size:11px; line-height:1.65; color:var(--muted); margin-top:var(--home-gap-sm);}
 
-.hand-card{margin-top:12px; padding:13px 14px;}
+.hand-card{margin-top:var(--home-gap); padding:13px 14px;}
 .card-label{font-size:11px; color:var(--muted); letter-spacing:.02em;}
 .segmented{
   display:grid; grid-template-columns:1fr 1fr; gap:5px;
@@ -183,9 +204,12 @@ ul{margin:0; padding:0; list-style:none;}
 .seg.is-on .seg-ico{filter:none;}
 .seg.is-on .seg-body small{color:rgba(247,231,198,.85);}
 
-.photo-picker{margin-top:10px;}
+.photo-picker{
+  margin-top:var(--home-gap);
+  display:flex; flex-direction:column; flex:1 1 auto; min-height:0;
+}
 .dropzone{
-  position:relative; min-height:120px; border-radius:20px;
+  position:relative; flex:1 1 auto; min-height:var(--drop-min); border-radius:20px;
   border:1px dashed rgba(232,201,139,.32);
   background:radial-gradient(circle at 50% 15%, rgba(122,78,206,.22), rgba(255,255,255,.02) 70%);
   display:grid; place-items:center; overflow:hidden; transition:border-color .2s, background .2s;
@@ -218,7 +242,7 @@ ul{margin:0; padding:0; list-style:none;}
 .btn-ghost:hover{background:rgba(255,255,255,.1); border-color:rgba(232,201,139,.3);}
 .btn-ghost span{font-size:12px;}
 
-.form-row{display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:9px;}
+.form-row{display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:var(--home-gap);}
 .field{display:flex; flex-direction:column; gap:4px; font-size:10px; color:var(--muted); letter-spacing:.02em;}
 .field > span{display:flex; align-items:baseline; gap:4px;}
 .field small{font-size:8.5px; color:rgba(167,158,194,.6);}
@@ -239,7 +263,7 @@ ul{margin:0; padding:0; list-style:none;}
 .field-block input{height:42px;}
 .field-note{font-size:9px; color:rgba(167,158,194,.75); line-height:1.5;}
 
-.cta-stack{display:flex; flex-direction:column; gap:2px; margin-top:11px;}
+.cta-stack{display:flex; flex-direction:column; gap:2px; margin-top:var(--home-gap);}
 .btn-primary{
   position:relative; overflow:hidden;
   min-height:52px; border-radius:16px; border:1px solid rgba(255,240,205,.5);
@@ -272,9 +296,9 @@ ul{margin:0; padding:0; list-style:none;}
 }
 .btn-link:hover{color:var(--gold-soft);}
 .btn-link:active{opacity:.7;}
-.disclaimer{font-size:8.5px; line-height:1.55; color:rgba(167,158,194,.62); text-align:center; margin-top:9px;}
+.disclaimer{font-size:8.5px; line-height:1.55; color:rgba(167,158,194,.62); text-align:center; margin-top:var(--home-gap-sm);}
 .privacy-note{
-  display:flex; align-items:center; justify-content:center; gap:4px; margin-top:7px;
+  display:flex; align-items:center; justify-content:center; gap:4px; margin-top:var(--home-gap-sm);
   font-size:8px; line-height:1.5; color:rgba(167,158,194,.55); text-align:center;
 }
 .privacy-note svg{flex:none; opacity:.8;}
