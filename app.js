@@ -968,6 +968,14 @@
       window.addEventListener('load', function () {
         navigator.serviceWorker.register('sw.js').catch(function () { /* 오프라인 캐시는 선택 사항 */ });
       });
+      // 새 버전이 옛 서비스워커를 대체하면 한 번만 새로고침해서 옛 캐시 화면이 남지 않게 함
+      var hadController = !!navigator.serviceWorker.controller;
+      var swReloaded = false;
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (!hadController || swReloaded) return;
+        swReloaded = true;
+        location.reload();
+      });
     }
   }
 
