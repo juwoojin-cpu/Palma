@@ -1,0 +1,979 @@
+/* ============================================================
+   app.js — 팔마 PALMA UI 컨트롤러
+   ============================================================ */
+(function () {
+  'use strict';
+
+  const $ = (sel, root) => (root || document).querySelector(sel);
+  const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+  const READ = window.PalmReading;
+  const AD = window.PalmAdAdapter;
+
+  const STORE_KEY = 'palma.ai.v1';
+  const SAMPLE_SRC = 'assets/sample-palm.jpg';
+  const MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
+
+  /* 쿠팡 파트너스 설정 — 승인 후 id/trackingCode만 채우면 배너가 실제로 뜹니다.
+     (비워 두면 디자인된 플레이스홀더가 표시됨) */
+  const COUPANG = {
+    id: '',                 // 예: '1234567'  (파트너스 대시보드의 배너 ID, 숫자)
+    trackingCode: '',       // 예: 'AF1234567'
+    template: 'carousel',   // 'carousel' | 'grid' | 'list'
+    width: '100%',
+    height: '120'
+  };
+
+  const state = {
+    hand: 'left',
+    image: null,        // 화면 표시용 dataURL (또는 경로)
+    imageForAI: null,   // AI 전송용 축소 dataURL
+    year: '',
+    gender: '',
+    seed: '',
+    reading: null,
+    unlocked: false,
+    adHandle: null,
+    shareCard: null,
+    ai: { provider: 'demo', model: { gemini: 'gemini-2.5-flash', openai: 'gpt-4o-mini' }, key: { gemini: '', openai: '' } }
+  };
+
+  /* ── 유틸 ─────────────────────────────────────────────── */
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  let toastTimer = null;
+  function toast(msg) {
+    const el = $('#toast');
+    el.textContent = msg;
+    el.classList.add('is-on');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('is-on'), 2400);
+  }
+
+  function showScreen(name) {
+    $$('.screen').forEach(s => s.classList.remove('is-active'));
+    const target = $('#screen-' + name);
+    if (target) target.classList.add('is-active');
+    $('#stage').scrollTop = 0;
+  }
+
+  function openModal(id) {
+    const m = $('#modal' + id);
+    if (!m) return;
+    m.hidden = false;
+    document.body.style.overflow = 'hidden';
+  }
+  function closeModal(id) {
+    const m = $('#modal' + id);
+    if (!m) return;
+    m.hidden = true;
+    if ($$('.modal:not([hidden])').length === 0) document.body.style.overflow = '';
+  }
+
+  /* ── AI 설정 ──────────────────────────────────────────── */
+  function loadAI() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+      if (raw && typeof raw === 'object') {
+        state.ai.provider = raw.provider || 'demo';
+        Object.assign(state.ai.model, raw.model || {});
+        Object.assign(state.ai.key, raw.key || {});
+      }
+    } catch (e) { /* 손상된 값은 무시 */ }
+    syncModeChip();
+  }
+  function saveAI() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(state.ai)); } catch (e) { toast('브라우저 저장 공간을 쓸 수 없어요'); }
+    syncModeChip();
+  }
+  function syncModeChip() {
+    const on = state.ai.provider !== 'demo' && !!state.ai.key[state.ai.provider];
+    $('#modeChip').hidden = !on;
+    $('#modeChip').textContent = state.ai.provider === 'openai' ? 'GPT LIVE' : 'GEMINI LIVE';
+  }
+
+  function initSettings() {
+    const providerSel = $('#aiProvider');
+    const modelInput = $('#aiModel');
+    const keyInput = $('#aiKey');
+    const keyField = $('#keyField');
+    const modelField = $('#modelField');
+
+    function refreshFields() {
+      const p = providerSel.value;
+      const isDemo = p === 'demo';
+      keyField.hidden = isDemo;
+      modelField.hidden = isDemo;
+      if (!isDemo) {
+        keyInput.value = state.ai.key[p] || '';
+        modelInput.value = state.ai.model[p] || '';
+        modelInput.placeholder = p === 'openai' ? 'gpt-4o-mini' : 'gemini-2.5-flash';
+        keyInput.placeholder = p === 'openai' ? 'sk-...' : 'AIza...';
+      }
+    }
+
+    $('#btnSettings').addEventListener('click', function () {
+      providerSel.value = state.ai.provider;
+      refreshFields();
+      openModal('Settings');
+    });
+    $$('[data-close="settings"]').forEach(el => el.addEventListener('click', () => closeModal('Settings')));
+    providerSel.addEventListener('change', refreshFields);
+
+    $('#btnSaveKey').addEventListener('click', function () {
+      const p = providerSel.value;
+      if (p === 'demo') {
+        state.ai.provider = 'demo';
+        saveAI();
+        closeModal('Settings');
+        toast('데모 모드로 설정했어요');
+        return;
+      }
+      const key = keyInput.value.trim();
+      if (!key) { toast('API 키를 입력해 주세요'); keyInput.focus(); return; }
+      state.ai.provider = p;
+      state.ai.key[p] = key;
+      state.ai.model[p] = modelInput.value.trim() || (p === 'openai' ? 'gpt-4o-mini' : 'gemini-2.5-flash');
+      saveAI();
+      closeModal('Settings');
+      toast('AI 연결을 저장했어요. 실제 사진으로 시험해 보세요');
+    });
+
+    $('#btnClearKey').addEventListener('click', function () {
+      const p = providerSel.value;
+      if (p !== 'demo') { state.ai.key[p] = ''; }
+      state.ai.provider = 'demo';
+      providerSel.value = 'demo';
+      refreshFields();
+      saveAI();
+      toast('저장된 키를 지웠어요');
+    });
+  }
+
+  /* ── 손 / 입력 폼 ─────────────────────────────────────── */
+  const HAND_INFO = {
+    left: { label: '왼손', meaning: '타고난 운', note: '왼손은 태어날 때부터 지닌 기질과 잠재력을 봅니다.' },
+    right: { label: '오른손', meaning: '현재·미래 운', note: '오른손은 지금의 선택과 앞으로 만들어 갈 운을 봅니다.' }
+  };
+
+  function initForm() {
+    $$('.seg').forEach(btn => {
+      btn.addEventListener('click', function () {
+        const hand = btn.dataset.hand;
+        state.hand = hand;
+        $$('.seg').forEach(b => {
+          const on = b.dataset.hand === hand;
+          b.classList.toggle('is-on', on);
+          b.setAttribute('aria-checked', String(on));
+        });
+        $('#handHint').textContent = HAND_INFO[hand].note;
+      });
+    });
+
+    const yearSel = $('#birthYear');
+    const thisYear = new Date().getFullYear();
+    let html = '<option value="">선택 안 함</option>';
+    for (let y = thisYear - 4; y >= 1935; y--) html += '<option value="' + y + '">' + y + '년생</option>';
+    yearSel.innerHTML = html;
+    yearSel.addEventListener('change', () => { state.year = yearSel.value; });
+    $('#gender').addEventListener('change', e => { state.gender = e.target.value; });
+  }
+
+  /* ── 이미지 선택 ──────────────────────────────────────── */
+  function fileToImage(file) {
+    return new Promise((resolve, reject) => {
+      if (!file.type.startsWith('image/')) { reject(new Error('이미지 파일이 아니에요')); return; }
+      if (file.size > MAX_UPLOAD_BYTES) { reject(new Error('12MB 이하 사진을 올려 주세요')); return; }
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error('사진을 읽지 못했어요'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function setImage(dataUrl, forAI) {
+    state.image = dataUrl;
+    state.imageForAI = forAI || dataUrl;
+    const img = $('#previewImg');
+    img.src = dataUrl;
+    img.hidden = false;
+    $('#dropzoneEmpty').hidden = true;
+    $('#previewVeil').hidden = false;
+    $('#btnClearPhoto').hidden = false;
+  }
+
+  function clearImage() {
+    state.image = null;
+    state.imageForAI = null;
+    const img = $('#previewImg');
+    img.hidden = true;
+    img.removeAttribute('src');
+    $('#dropzoneEmpty').hidden = false;
+    $('#previewVeil').hidden = true;
+    $('#btnClearPhoto').hidden = true;
+    $('#fileInput').value = '';
+    $('#cameraInput').value = '';
+  }
+
+  function initPhoto() {
+    const fileInput = $('#fileInput');
+    const camInput = $('#cameraInput');
+    $('#btnUpload').addEventListener('click', () => fileInput.click());
+    $('#btnCamera').addEventListener('click', () => camInput.click());
+    $('#dropzone').addEventListener('click', (e) => {
+      if (e.target.closest('#btnClearPhoto')) return;
+      if (!state.image) fileInput.click();
+    });
+    fileInput.addEventListener('change', handleFile);
+    camInput.addEventListener('change', handleFile);
+    $('#btnClearPhoto').addEventListener('click', function (e) { e.stopPropagation(); clearImage(); });
+
+    // 드래그 앤 드롭 (데스크톱)
+    const dz = $('#dropzone');
+    ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('is-drag'); }));
+    ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('is-drag'); }));
+    dz.addEventListener('drop', async function (e) {
+      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) await applyFile(f);
+    });
+  }
+
+  async function handleFile(e) {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    await applyFile(f);
+  }
+
+  async function applyFile(file) {
+    try {
+      const url = await fileToImage(file);
+      setImage(url, url);
+      toast('사진이 준비됐어요. 손금 보기를 눌러 주세요');
+    } catch (err) {
+      toast(err.message || '사진을 불러오지 못했어요');
+    }
+  }
+
+  async function useSample() {
+    try {
+      const res = await fetch(SAMPLE_SRC);
+      const blob = await res.blob();
+      const url = await new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(r.result);
+        r.onerror = reject;
+        r.readAsDataURL(blob);
+      });
+      setImage(url, url);
+    } catch (e) {
+      // file:// 로 연 경우 fetch가 막힐 수 있음 → 경로 그대로 사용
+      setImage(SAMPLE_SRC, null);
+    }
+    startAnalysis();
+  }
+
+  /* ── 스캔 → 분석 ──────────────────────────────────────── */
+  let scanTimer = null;
+
+  function startScanAnimation() {
+    const steps = $$('#scanSteps li');
+    const bar = $('#scanBar');
+    steps.forEach((li, i) => { li.className = i === 0 ? 'is-on' : ''; });
+    bar.style.width = '4%';
+    let p = 4, stage = 0;
+    clearInterval(scanTimer);
+    scanTimer = setInterval(function () {
+      p = Math.min(96, p + (p < 42 ? 6.5 : p < 74 ? 3.4 : 1.1));
+      bar.style.width = p.toFixed(1) + '%';
+      const s = p < 36 ? 0 : p < 71 ? 1 : 2;
+      if (s !== stage) {
+        stage = s;
+        steps.forEach((li, i) => {
+          li.className = i < s ? 'is-done' : i === s ? 'is-on' : '';
+        });
+        $('#scanSub').textContent = [
+          '손바닥의 선을 한 줄씩 추적합니다',
+          '굵기와 끊김, 교차점을 대조합니다',
+          '기운의 흐름을 정리합니다'
+        ][s];
+      }
+    }, 110);
+  }
+
+  function finishScanAnimation() {
+    clearInterval(scanTimer);
+    $('#scanBar').style.width = '100%';
+    $$('#scanSteps li').forEach(li => { li.className = 'is-done'; });
+    $('#scanTitle').textContent = '리딩이 완료됐어요';
+    $('#scanSub').textContent = '결과를 펼칩니다';
+  }
+
+  async function startAnalysis() {
+    if (!state.image) {
+      toast('손바닥 사진을 먼저 올려 주세요');
+      const dz = $('#dropzone');
+      dz.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-5px)' }, { transform: 'translateX(5px)' }, { transform: 'translateX(0)' }], { duration: 320 });
+      return;
+    }
+    $('#scanImg').src = state.image;
+    state.unlocked = false;
+    state.reading = null;
+    showScreen('scan');
+    startScanAnimation();
+
+    const started = Date.now();
+    state.seed = String(Date.now()) + Math.random().toString(36).slice(2, 8);
+
+    const aiReady = state.ai.provider !== 'demo' && !!state.ai.key[state.ai.provider];
+    const paying = state.imageForAI ? READ.downscaleImage(state.imageForAI, 1024) : Promise.resolve(null);
+
+    const readingPromise = (async function () {
+      const imageDataUrl = aiReady ? await paying : null;
+      return READ.analyze({
+        imageDataUrl: imageDataUrl,
+        hand: state.hand,
+        year: state.year,
+        gender: state.gender,
+        seed: state.seed,
+        provider: aiReady ? state.ai.provider : 'demo',
+        apiKey: aiReady ? state.ai.key[state.ai.provider] : '',
+        model: aiReady ? state.ai.model[state.ai.provider] : ''
+      });
+    })();
+
+    let reading;
+    try {
+      reading = await readingPromise;
+    } catch (err) {
+      reading = READ.demoReading({ hand: state.hand, year: state.year, gender: state.gender, seed: state.seed });
+    }
+
+    const elapsed = Date.now() - started;
+    if (elapsed < 4600) await sleep(4600 - elapsed);
+    finishScanAnimation();
+    await sleep(520);
+
+    state.reading = reading;
+    state.unlocked = false;
+    state.shareCard = null;
+    renderResult(reading, false);
+    showScreen('result');
+
+    if (reading.meta && reading.meta.source === 'demo' && aiReady) {
+      toast('AI 응답을 받지 못해 데모 리딩으로 보여 드려요');
+    }
+  }
+
+  /* ── 결과 렌더 ────────────────────────────────────────── */
+  const BAND_LABEL = { high: '매우 좋은 흐름', mid: '안정적인 흐름', low: '쉬어 가는 흐름' };
+  const ICON_LOCK = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="4.6" y="10.4" width="14.8" height="9.8" rx="2.6"/><path d="M8.2 10.4V7.9a3.8 3.8 0 0 1 7.6 0v2.5"/></svg>';
+  const ICON_LOCK_BIG = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="4.6" y="10.4" width="14.8" height="9.8" rx="2.6"/><path d="M8.2 10.4V7.9a3.8 3.8 0 0 1 7.6 0v2.5"/></svg>';
+  const ICON_UNLOCK = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><rect x="4.6" y="10.4" width="14.8" height="9.8" rx="2.6"/><path d="M8.2 10.4V7.9a3.8 3.8 0 0 1 7.2-1.6"/></svg>';
+  const ICON_PLAY = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M8.4 5.9c0-1 1.1-1.6 1.9-1L20 11.1c.8.5.8 1.7 0 2.2L10.3 19.2c-.8.6-1.9 0-1.9-1V5.9Z"/></svg>';
+  const TEASER_ITEMS = [
+    ['생명선 심층 풀이', '체력과 생활력, 그리고 회복의 리듬'],
+    ['두뇌선 심층 풀이', '판단의 방식과 배움의 결'],
+    ['감정선 심층 풀이', '마음이 향하는 방향과 관계의 온도'],
+    ['재물선 심층 풀이', '돈이 들어오는 통로와 새는 지점'],
+    ['연애 · 재물 · 올해의 조언', '인연의 시기, 사업운, 2026년의 방향']
+  ];
+
+  function handBadge(reading) {
+    return '<span class="hand-badge">' + (reading.meta.hand === 'right' ? '🫱' : '🫲') + ' ' +
+      esc(reading.meta.handLabel) + ' · ' + esc(reading.meta.handMeaning) + '</span>';
+  }
+
+  function scoreCard(reading) {
+    const total = reading.total;
+    const offset = (408 * (1 - total / 100)).toFixed(1);
+    const metaChips = [];
+    if (reading.meta.year) metaChips.push('<span class="chip">' + esc(reading.meta.year) + '년생</span>');
+    if (reading.meta.source !== 'demo') metaChips.push('<span class="chip gold">AI VISION · ' + esc(reading.meta.model || 'live') + '</span>');
+
+    return '' +
+      '<section class="score-card">' +
+        '<div class="score-ring">' +
+          '<svg viewBox="0 0 150 150" aria-hidden="true">' +
+            '<defs><linearGradient id="goldGrad" x1="0" y1="0" x2="1" y2="1">' +
+              '<stop offset="0" stop-color="#f9ecd0"/><stop offset=".5" stop-color="#e8c98b"/><stop offset="1" stop-color="#b98d4c"/>' +
+            '</linearGradient></defs>' +
+            '<circle class="track" cx="75" cy="75" r="65"></circle>' +
+            '<circle class="prog" cx="75" cy="75" r="65" data-pct="' + total + '"></circle>' +
+          '</svg>' +
+          '<div class="score-center">' +
+            '<div class="score-num">' + total + '<i>점</i></div>' +
+            '<div class="score-cap">TOTAL</div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="score-info">' +
+          '<div class="score-total">총운 ' + total + '점 · ' + (BAND_LABEL[reading.band] || '') + '</div>' +
+          '<h3 class="score-headline">' + esc(reading.headline) + '</h3>' +
+          '<p class="score-summary">' + esc(reading.summary) + '</p>' +
+          (metaChips.length ? '<div class="score-meta">' + metaChips.join('') + '</div>' : '') +
+        '</div>' +
+      '</section>';
+  }
+
+  function linesCard(reading) {
+    const rows = reading.lines.map(function (line, i) {
+      return '<div class="gauge-row">' +
+        '<span class="gauge-name">' + esc(line.name) + '</span>' +
+        '<span class="gauge-track"><i class="gauge-fill' + (line.score < 66 ? ' dim' : '') + '" data-w="' + line.score + '" style="transition-delay:' + (i * 90) + 'ms"></i></span>' +
+        '<span class="gauge-val">' + line.score + '</span>' +
+      '</div>';
+    }).join('');
+    return '<section class="card lines-card">' +
+      '<div class="lines-head"><b>4대 손금</b><span>LINE STRENGTH</span></div>' + rows + '</section>';
+  }
+
+  function teaserBlock() {
+    const rows = TEASER_ITEMS.map(function (it, i) {
+      return '<div class="locked-item"><i>0' + (i + 1) + '</i><div><b>' + esc(it[0]) + '</b><span>' + esc(it[1]) + '</span></div></div>';
+    }).join('');
+    return '<section class="teaser">' +
+      '<div class="teaser-inner">' +
+        '<div class="teaser-title"><span class="teaser-lock-ico">' + ICON_LOCK + '</span>상세 손금 풀이 <em>7개 항목</em></div>' +
+        '<div class="locked-list">' + rows + '</div>' +
+      '</div>' +
+      '<div class="teaser-lock">' +
+        '<div class="lock-ico">' + ICON_LOCK_BIG + '</div>' +
+        '<b>상세 풀이는 아직 잠겨 있어요</b>' +
+        '<small>광고 한 편을 보면 생명선부터 올해의 조언까지<br>7개 항목이 모두 열립니다</small>' +
+      '</div>' +
+    '</section>';
+  }
+
+  function ctaDock() {
+    return '<div class="cta-dock">' +
+      '<button class="btn-primary" id="btnUnlock">' +
+        '<span class="btn-label">' + ICON_PLAY + '광고 보고 전체 손금 풀이 열기</span>' +
+        '<span class="btn-sub">광고 1편 · 약 15초</span>' +
+      '</button>' +
+      '<p class="cta-note">무료 맛보기 · 광고 시청 후 7개 항목 전체 열람</p>' +
+    '</div>';
+  }
+
+  function detailCard(item, idx) {
+    const body = (item.body || []).map(p => '<p>' + esc(p) + '</p>').join('');
+    const kw = (item.keywords || []).map(k => '<span>' + esc(k) + '</span>').join('');
+    const scoreChip = item.score ? '<span class="score-chip">' + item.score + '점</span>' : '';
+    return '<article class="detail-card' + (idx === 7 ? ' is-advice' : '') + '" style="animation-delay:' + (idx * 40) + 'ms">' +
+      '<div class="detail-head">' +
+        '<span class="detail-no">0' + idx + '</span>' +
+        '<b>' + esc(item.name || item.title) + '</b>' +
+        scoreChip +
+      '</div>' +
+      (idx !== 7 && item.title ? '<div class="detail-sub">' + esc(item.title) + '</div>' : '') +
+      body +
+      (kw ? '<div class="detail-keywords">' + kw + '</div>' : '') +
+    '</article>';
+  }
+
+  function luckySection(reading) {
+    const cards = (reading.luckyItems || []).map(function (it) {
+      const url = 'https://www.coupang.com/np/search?q=' + encodeURIComponent(it.query || it.name);
+      return '<a class="luck-card" href="' + url + '" target="_blank" rel="noopener noreferrer sponsored">' +
+        '<div class="luck-thumb" aria-hidden="true">' + esc(it.emoji || '✨') + '</div>' +
+        '<div class="luck-tag">' + esc(it.tag || '') + '</div>' +
+        '<b>' + esc(it.name) + '</b>' +
+        '<span>' + esc(it.reason) + '</span>' +
+      '</a>';
+    }).join('');
+
+    return '<section class="shop-section">' +
+      '<div class="shop-head"><b>✨ 오늘의 손금 행운템</b><small>가장 가는 선을 채워 주는 소품</small></div>' +
+      '<div class="luck-grid">' + cards + '</div>' +
+      '<div class="banner-slot" id="coupangBanner" data-slot="coupang">' +
+        '<strong>쿠팡 파트너스 추천 상품 영역</strong>' +
+        '<small>파트너스 승인 후 이 자리에 추천 상품 배너가 표시됩니다</small>' +
+      '</div>' +
+      '<p class="disclosure">이 페이지는 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받을 수 있습니다.<br>상품 정보와 가격은 쿠팡 기준이며, 구매 결정은 정보를 확인한 뒤 자유롭게 하시면 됩니다.</p>' +
+    '</section>';
+  }
+
+  function unlockedBody(reading) {
+    const cards = reading.lines.map((l, i) => detailCard({
+      name: l.name, title: l.title, body: l.body, keywords: l.keywords, score: l.score
+    }, i + 1)).join('');
+    const love = detailCard({ name: '연애 · 결혼운', title: reading.love.title, body: reading.love.body, keywords: reading.love.keywords }, 5);
+    const money = detailCard({ name: '재물 · 사업운', title: reading.money.title, body: reading.money.body, keywords: reading.money.keywords }, 6);
+    const advice = detailCard({ name: '올해의 조언', title: reading.advice.title, body: reading.advice.body, keywords: reading.advice.keywords }, 7);
+
+    const lucky = reading.lucky || {};
+    return '<div class="unlocked-banner">' + ICON_UNLOCK + '<b>잠금 해제 완료</b><span>7개 항목 전체 풀이가 열렸습니다</span></div>' +
+      '<div class="detail-list">' + cards + love + money + advice + '</div>' +
+      '<section class="card lines-card" style="margin-top:12px">' +
+        '<div class="lines-head"><b>올해의 행운 포인트</b><span>2026 LUCKY</span></div>' +
+        '<div class="score-meta" style="justify-content:flex-start">' +
+          '<span class="chip gold">색 · ' + esc(lucky.color) + '</span>' +
+          '<span class="chip">숫자 · ' + esc(lucky.number) + '</span>' +
+          '<span class="chip">방향 · ' + esc(lucky.direction) + '</span>' +
+          '<span class="chip">요일 · ' + esc(lucky.day) + '</span>' +
+        '</div>' +
+      '</section>' +
+      luckySection(reading) +
+      '<div class="action-row">' +
+        '<button class="btn-ghost" id="btnSaveCard">결과 카드 저장</button>' +
+        '<button class="btn-ghost" id="btnShare">공유하기</button>' +
+      '</div>' +
+      '<button class="btn-ghost btn-wide" id="btnAgain">다른 손 다시 보기</button>' +
+      '<p class="disclaimer">본 리딩은 오락과 자기 성찰을 위한 콘텐츠이며, 의료·투자 판단의 근거가 아닙니다.</p>';
+  }
+
+  function renderResult(reading, unlocked) {
+    const head = '<div class="result-head">' +
+        '<div><p class="eyebrow">YOUR PALM READING</p><h2>손금 리딩 결과</h2></div>' +
+        handBadge(reading) +
+      '</div>';
+
+    const body = head + scoreCard(reading) + linesCard(reading) +
+      (unlocked ? unlockedBody(reading) : teaserBlock() + ctaDock());
+
+    $('#resultBody').innerHTML = body;
+    $('#stage').scrollTop = 0;
+
+    // 애니메이션 트리거
+    requestAnimationFrame(function () {
+      const prog = $('.score-ring .prog');
+      if (prog) {
+        const pct = Math.max(0, Math.min(100, Number(prog.dataset.pct) || 0));
+        prog.style.strokeDasharray = (408 * pct / 100).toFixed(1) + ' 408';
+      }
+      $$('.gauge-fill').forEach(el => { el.style.width = el.dataset.w + '%'; });
+    });
+
+    if (unlocked) {
+      bindUnlockedActions(reading);
+      mountCoupangBanner();
+    } else {
+      const btn = $('#btnUnlock');
+      if (btn) btn.addEventListener('click', openAd);
+    }
+  }
+
+  function bindUnlockedActions(reading) {
+    const saveBtn = $('#btnSaveCard');
+    if (saveBtn) saveBtn.addEventListener('click', () => openShareSheet(true));
+    const shareBtn = $('#btnShare');
+    if (shareBtn) shareBtn.addEventListener('click', () => openShareSheet(false));
+    const again = $('#btnAgain');
+    if (again) again.addEventListener('click', function () {
+      state.unlocked = false;
+      state.reading = null;
+      state.shareCard = null;
+      renderHome();
+      showScreen('home');
+      toast('손을 바꿔 다시 볼 수 있어요');
+    });
+  }
+
+  function renderHome() {
+    clearImage();
+    // 폼 값은 유지 (같은 사람이 다른 손을 볼 수 있도록)
+  }
+
+  /* ── 쿠팡 파트너스 다이나믹 배너 ──────────────────────────
+     승인 후 COUPANG.id / trackingCode 를 채우면 아래 코드가
+     ads-partners.coupang.com/g.js 를 불러와 배너를 그립니다. */
+  function mountCoupangBanner() {
+    const slot = $('#coupangBanner');
+    if (!slot || !COUPANG.id) return;
+    slot.innerHTML = '';
+    const script = document.createElement('script');
+    script.src = 'https://ads-partners.coupang.com/g.js';
+    script.async = true;
+    script.onload = function () {
+      try {
+        /* eslint-disable no-new */
+        new window.PartnersCoupang.G({
+          id: COUPANG.id,
+          trackingCode: COUPANG.trackingCode,
+          template: COUPANG.template,
+          width: COUPANG.width,
+          height: COUPANG.height,
+          border: '0',
+          container: 'coupangBanner'
+        });
+      } catch (e) {
+        console.warn('쿠팡 배너 초기화 실패', e);
+      }
+    };
+    document.head.appendChild(script);
+  }
+
+  /* ── 보상형 광고 ──────────────────────────────────────── */
+  const AD_TOTAL = AD ? Math.max(1, AD.config.rewardSeconds || 3) : 3;
+  const RING_LEN = 119.4;
+
+  function openAd() {
+    openModal('Ad');
+    const timerEl = $('#adTimer');
+    const numEl = $('#adTimer span');
+    const ring = $('#adRing');
+    const status = $('#adStatus');
+    const rewardBtn = $('#btnAdReward');
+    const rewardLabel = $('#btnAdRewardLabel');
+    const skipBtn = $('#btnAdSkip');
+
+    let rewarded = false;
+    let remaining = AD_TOTAL;
+
+    numEl.textContent = remaining;
+    ring.style.strokeDashoffset = '0';
+    rewardBtn.disabled = true;
+    rewardBtn.classList.add('is-ready-off');
+    rewardBtn.hidden = false;
+    rewardLabel.textContent = '광고 시청 중… ' + remaining + '초';
+    status.textContent = '광고를 끝까지 보면 전체 풀이가 열립니다.';
+    status.classList.remove('is-done');
+    skipBtn.hidden = true;
+
+    if (state.adHandle && state.adHandle.cancel) { try { state.adHandle.cancel(); } catch (e) {} }
+
+    state.adHandle = AD.showRewardedAd({
+      onTick: function (remain) {
+        remaining = remain;
+        if (remain > 0) {
+          numEl.textContent = remain;
+          ring.style.strokeDashoffset = String(RING_LEN * (1 - remain / AD_TOTAL));
+          rewardLabel.textContent = '광고 시청 중… ' + remain + '초';
+        } else {
+          numEl.textContent = '✓';
+          ring.style.strokeDashoffset = String(RING_LEN);
+          timerEl.classList.add('is-done');
+        }
+      },
+      onReward: function () {
+        rewarded = true;
+        status.textContent = '시청 완료! 이제 전체 풀이를 열 수 있어요.';
+        status.classList.add('is-done');
+        rewardLabel.textContent = '시청 완료 · 전체 풀이 열기';
+        rewardBtn.disabled = false;
+        rewardBtn.focus();
+      },
+      onClosed: function (how) {
+        if (!rewarded && how === 'dismissed') {
+          closeModal('Ad');
+          toast('광고를 끝까지 봐야 전체 풀이가 열려요');
+        }
+      },
+      onError: function () {
+        status.textContent = '광고를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.';
+        rewardBtn.disabled = false;
+        rewardLabel.textContent = '다시 시도';
+      }
+    });
+
+    rewardBtn.onclick = function () {
+      if (!rewarded) return;
+      closeModal('Ad');
+      state.unlocked = true;
+      if (state.reading) renderResult(state.reading, true);
+      toast('잠금이 해제됐어요. 전체 풀이를 확인하세요');
+    };
+
+    $('#btnAdClose').onclick = function () {
+      if (state.adHandle && state.adHandle.cancel) state.adHandle.cancel();
+      closeModal('Ad');
+      if (!rewarded) toast('광고를 끝까지 봐야 열려요');
+    };
+    skipBtn.onclick = function () {
+      if (state.adHandle && state.adHandle.cancel) state.adHandle.cancel();
+      closeModal('Ad');
+    };
+  }
+
+  /* ── 결과 카드 (canvas) ───────────────────────────────── */
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function wrapText(ctx, text, maxWidth) {
+    const lines = [];
+    let line = '';
+    for (const ch of String(text)) {
+      const test = line + ch;
+      if (ctx.measureText(test).width > maxWidth && line) {
+        lines.push(line);
+        line = ch;
+      } else {
+        line = test;
+      }
+    }
+    if (line) lines.push(line);
+    return lines;
+  }
+
+  async function buildShareCard(reading) {
+    if (state.shareCard) return state.shareCard;
+    if (document.fonts && document.fonts.ready) { try { await document.fonts.ready; } catch (e) {} }
+
+    const W = 1080, H = 1350;
+    const canvas = document.createElement('canvas');
+    canvas.width = W; canvas.height = H;
+    const ctx = canvas.getContext('2d');
+
+    // 배경
+    const bg = ctx.createLinearGradient(0, 0, W * 0.7, H);
+    bg.addColorStop(0, '#231046');
+    bg.addColorStop(0.45, '#100b26');
+    bg.addColorStop(1, '#06050f');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    const glow = ctx.createRadialGradient(W / 2, H * 0.16, 20, W / 2, H * 0.16, 520);
+    glow.addColorStop(0, 'rgba(146,96,226,.45)');
+    glow.addColorStop(1, 'rgba(146,96,226,0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, H);
+
+    const glow2 = ctx.createRadialGradient(W * 0.85, H * 0.9, 10, W * 0.85, H * 0.9, 420);
+    glow2.addColorStop(0, 'rgba(232,201,139,.18)');
+    glow2.addColorStop(1, 'rgba(232,201,139,0)');
+    ctx.fillStyle = glow2;
+    ctx.fillRect(0, 0, W, H);
+
+    // 별
+    for (let i = 0; i < 130; i++) {
+      const x = Math.random() * W, y = Math.random() * H;
+      const r = Math.random() * 1.6 + 0.3;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,248,232,' + (Math.random() * 0.5 + 0.1).toFixed(2) + ')';
+      ctx.fill();
+    }
+
+    // 테두리
+    ctx.strokeStyle = 'rgba(232,201,139,.35)';
+    ctx.lineWidth = 2;
+    roundRect(ctx, 40, 40, W - 80, H - 80, 34);
+    ctx.stroke();
+
+    // 헤더
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(232,201,139,.9)';
+    ctx.font = '600 26px "Noto Serif KR", serif';
+    ctx.letterSpacing = '10px';
+    ctx.fillText('P A L M A', W / 2, 150);
+    ctx.font = '400 22px "Noto Sans CJK KR", sans-serif';
+    ctx.fillStyle = 'rgba(247,231,198,.55)';
+    ctx.letterSpacing = '0px';
+    ctx.fillText('AI 손금 리딩 · 2026', W / 2, 192);
+
+    // 손 배지
+    const badge = reading.meta.handLabel + ' · ' + reading.meta.handMeaning;
+    ctx.font = '400 26px "Noto Sans CJK KR", sans-serif';
+    const bw = ctx.measureText(badge).width + 64;
+    ctx.fillStyle = 'rgba(232,201,139,.1)';
+    roundRect(ctx, W / 2 - bw / 2, 232, bw, 56, 28);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(232,201,139,.4)';
+    ctx.stroke();
+    ctx.fillStyle = '#f2e6cb';
+    ctx.fillText(badge, W / 2, 270);
+
+    // 점수
+    ctx.font = '600 168px "Noto Serif KR", serif';
+    const grad = ctx.createLinearGradient(0, 330, 0, 520);
+    grad.addColorStop(0, '#fff7e4');
+    grad.addColorStop(0.55, '#e8c98b');
+    grad.addColorStop(1, '#b98d4c');
+    ctx.fillStyle = grad;
+    ctx.fillText(String(reading.total), W / 2, 500);
+    ctx.font = '400 34px "Noto Serif KR", serif';
+    ctx.fillStyle = 'rgba(232,201,139,.85)';
+    ctx.fillText('점', W / 2 + 118, 470);
+    ctx.font = '400 22px "Noto Sans CJK KR", sans-serif';
+    ctx.fillStyle = 'rgba(232,201,139,.6)';
+    ctx.letterSpacing = '0px';
+    ctx.fillText('T O T A L   S C O R E', W / 2, 548);
+    ctx.letterSpacing = '0px';
+
+    // 헤드라인
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '600 40px "Noto Serif KR", serif';
+    const hl = wrapText(ctx, reading.headline, W - 200).slice(0, 2);
+    hl.forEach((l, i) => ctx.fillText(l, W / 2, 640 + i * 54));
+
+    // 구분선
+    ctx.strokeStyle = 'rgba(232,201,139,.22)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(140, 730);
+    ctx.lineTo(W - 140, 730);
+    ctx.stroke();
+
+    // 4대 손금
+    const startY = 790;
+    const barX = 300, barW = 560;
+    reading.lines.forEach(function (line, i) {
+      const y = startY + i * 92;
+      ctx.textAlign = 'left';
+      ctx.font = '400 30px "Noto Sans CJK KR", sans-serif';
+      ctx.fillStyle = 'rgba(241,236,249,.9)';
+      ctx.fillText(line.name, 140, y + 8);
+
+      ctx.fillStyle = 'rgba(255,255,255,.1)';
+      roundRect(ctx, barX, y - 12, barW, 14, 7);
+      ctx.fill();
+
+      const fg = ctx.createLinearGradient(barX, 0, barX + barW, 0);
+      fg.addColorStop(0, '#8f6bd6');
+      fg.addColorStop(1, '#e8c98b');
+      ctx.fillStyle = fg;
+      roundRect(ctx, barX, y - 12, barW * (line.score / 100), 14, 7);
+      ctx.fill();
+
+      ctx.textAlign = 'right';
+      ctx.font = '400 28px "Noto Serif KR", serif';
+      ctx.fillStyle = '#e8c98b';
+      ctx.fillText(String(line.score), W - 140, y + 8);
+    });
+
+    // 행운 포인트
+    ctx.textAlign = 'center';
+    ctx.font = '400 24px "Noto Sans CJK KR", sans-serif';
+    ctx.fillStyle = 'rgba(167,158,194,.85)';
+    const lucky = reading.lucky || {};
+    ctx.fillText('행운의 색 ' + lucky.color + '   ·   행운의 숫자 ' + lucky.number + '   ·   ' + lucky.day, W / 2, 1180);
+
+    // 푸터
+    ctx.fillStyle = 'rgba(232,201,139,.75)';
+    ctx.font = '500 24px "Noto Serif KR", serif';
+    ctx.fillText('손금은 나를 이해하는 가장 오래된 방법', W / 2, 1250);
+    ctx.fillStyle = 'rgba(167,158,194,.5)';
+    ctx.font = '400 18px "Noto Sans CJK KR", sans-serif';
+    ctx.fillText('오락·자기성찰 목적의 콘텐츠입니다', W / 2, 1288);
+
+    state.shareCard = canvas.toDataURL('image/png');
+    return state.shareCard;
+  }
+
+  async function openShareSheet(autoDownload) {
+    if (!state.reading) return;
+    try {
+      const data = await buildShareCard(state.reading);
+      $('#sharePreview').src = data;
+      openModal('Share');
+      if (autoDownload) downloadCard();
+    } catch (e) {
+      toast('결과 카드를 만들지 못했어요');
+    }
+  }
+
+  function downloadCard() {
+    if (!state.shareCard) return;
+    const a = document.createElement('a');
+    const d = new Date();
+    const stamp = d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+    a.href = state.shareCard;
+    a.download = 'palma-palm-reading-' + stamp + '.png';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    toast('결과 카드를 저장했어요');
+  }
+
+  async function shareCard() {
+    if (!state.shareCard) return;
+    try {
+      const blob = await (await fetch(state.shareCard)).blob();
+      const file = new File([blob], 'palma-palm-reading.png', { type: 'image/png' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          files: [file],
+          title: '팔마 · 오늘의 손금',
+          text: '내 손금 리딩 결과 · 총운 ' + state.reading.total + '점'
+        });
+        return;
+      }
+      downloadCard();
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+      downloadCard();
+    }
+  }
+
+  /* ── 별 배경 ──────────────────────────────────────────── */
+  function initStars() {
+    const canvas = $('#starfield');
+    const ctx = canvas.getContext('2d');
+    let stars = [], raf = null;
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = window.innerWidth * dpr;
+      canvas.height = window.innerHeight * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const w = window.innerWidth, h = window.innerHeight;
+      stars = Array.from({ length: Math.round(w * h / 12000) }, function () {
+        return { x: Math.random() * w, y: Math.random() * h, r: Math.random() * 1.3 + 0.2, a: Math.random() * 0.5 + 0.15, p: Math.random() * Math.PI * 2, s: 0.0006 + Math.random() * 0.0012 };
+      });
+    }
+
+    function frame(t) {
+      const w = window.innerWidth, h = window.innerHeight;
+      ctx.clearRect(0, 0, w, h);
+      stars.forEach(function (st) {
+        const a = reduce ? st.a : st.a * (0.65 + 0.35 * Math.sin(t * st.s + st.p));
+        ctx.beginPath();
+        ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255,244,220,' + a.toFixed(2) + ')';
+        ctx.fill();
+      });
+      if (!reduce) raf = requestAnimationFrame(frame);
+    }
+
+    resize();
+    window.addEventListener('resize', function () {
+      resize();
+      if (reduce) frame(0);
+    });
+    if (reduce) frame(0); else raf = requestAnimationFrame(frame);
+  }
+
+  /* ── 초기화 ──────────────────────────────────────────── */
+  function init() {
+    loadAI();
+    initSettings();
+    initForm();
+    initPhoto();
+    initStars();
+
+    $('#btnAnalyze').addEventListener('click', startAnalysis);
+    $('#btnSample').addEventListener('click', useSample);
+
+    $$('[data-close="share"]').forEach(el => el.addEventListener('click', () => closeModal('Share')));
+    $('#btnDownloadCard').addEventListener('click', downloadCard);
+    $('#btnShareCard').addEventListener('click', shareCard);
+
+    // ESC 로 모달 닫기
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape') return;
+      ['Settings', 'Share'].forEach(function (id) {
+        if (!$('#modal' + id).hidden) closeModal(id);
+      });
+      if (!$('#modalAd').hidden) $('#btnAdClose').click();
+    });
+
+    if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('sw.js').catch(function () { /* 오프라인 캐시는 선택 사항 */ });
+      });
+    }
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
